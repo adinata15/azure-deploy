@@ -1,0 +1,148 @@
+data "azurerm_client_config" "current" {}
+data "azurerm_subscription" "current" {}
+
+locals {
+  environments       = ["dev", "uat", "prod"]
+  suffix             = substr(replace(data.azurerm_subscription.current.subscription_id, "-", ""), 0, 8)
+  state_rg_name      = "rg-azure-hello-tfstate"
+  state_account_name = "st${var.project_name}tf${local.suffix}"
+  plan_identity_name = "id-${var.project_name}-gha-plan"
+  github_issuer      = "https://token.actions.githubusercontent.com"
+  github_audience    = "api://AzureADTokenExchange"
+  common_tags = {
+    project    = var.project_name
+    managed_by = "terraform"
+    purpose    = "bootstrap"
+  }
+}
+
+resource "azurerm_resource_group" "app" {
+  for_each = toset(local.environments)
+
+  name     = "rg-azure-hello-${each.key}"
+  location = var.location
+  tags = merge(local.common_tags, {
+    environment = each.key
+  })
+}
+
+resource "azurerm_resource_group" "state" {
+  name     = local.state_rg_name
+  location = var.location
+  tags     = local.common_tags
+}
+
+resource "azurerm_storage_account" "state" {
+  name                     = local.state_account_name
+  resource_group_name      = azurerm_resource_group.state.name
+  location                 = azurerm_resource_group.state.location
+  account_tier             = "Standard"
+  account_replication_type = "LRS"
+  min_tls_version          = "TLS1_2"
+
+  allow_nested_items_to_be_public = false
+  shared_access_key_enabled       = false
+  default_to_oauth_authentication = true
+
+  # Network ACL: GitHub-hosted runners and local operators use the public endpoint.
+  # Access is Entra ID only (shared keys off) and the container is private.
+  public_network_access_enabled = true
+  network_rules {
+    default_action = "Allow"
+    bypass         = ["AzureServices"]
+  }
+
+  blob_properties {
+    versioning_enabled = true
+  }
+
+  tags = local.common_tags
+}
+
+resource "azurerm_storage_container" "state" {
+  name                  = "tfstate"
+  storage_account_id    = azurerm_storage_account.state.id
+  container_access_type = "private"
+}
+
+resource "azurerm_user_assigned_identity" "gha_deploy" {
+  for_each = toset(local.environments)
+
+  name                = "id-${var.project_name}-gha-${each.key}"
+  location            = azurerm_resource_group.state.location
+  resource_group_name = azurerm_resource_group.state.name
+  tags = merge(local.common_tags, {
+    environment = each.key
+  })
+}
+
+resource "azurerm_federated_identity_credential" "deploy_environment" {
+  for_each = toset(local.environments)
+
+  name                      = "github-environment-${each.key}"
+  audience                  = [local.github_audience]
+  issuer                    = local.github_issuer
+  subject                   = "repo:${var.github_org}/${var.github_repo}:environment:${each.key}"
+  user_assigned_identity_id = azurerm_user_assigned_identity.gha_deploy[each.key].id
+}
+
+resource "azurerm_role_assignment" "deploy_app_contributor" {
+  for_each = toset(local.environments)
+
+  scope                = azurerm_resource_group.app[each.key].id
+  role_definition_name = "Contributor"
+  principal_id         = azurerm_user_assigned_identity.gha_deploy[each.key].principal_id
+}
+
+resource "azurerm_role_assignment" "deploy_app_blob_data" {
+  for_each = toset(local.environments)
+
+  scope                = azurerm_resource_group.app[each.key].id
+  role_definition_name = "Storage Blob Data Contributor"
+  principal_id         = azurerm_user_assigned_identity.gha_deploy[each.key].principal_id
+}
+
+resource "azurerm_role_assignment" "deploy_state_blob_data" {
+  for_each = toset(local.environments)
+
+  scope                = azurerm_storage_account.state.id
+  role_definition_name = "Storage Blob Data Contributor"
+  principal_id         = azurerm_user_assigned_identity.gha_deploy[each.key].principal_id
+}
+
+resource "azurerm_user_assigned_identity" "gha_plan" {
+  name                = local.plan_identity_name
+  location            = azurerm_resource_group.state.location
+  resource_group_name = azurerm_resource_group.state.name
+  tags                = local.common_tags
+}
+
+resource "azurerm_federated_identity_credential" "plan_pull_request" {
+  name                      = "github-pull-request"
+  audience                  = [local.github_audience]
+  issuer                    = local.github_issuer
+  subject                   = "repo:${var.github_org}/${var.github_repo}:pull_request"
+  user_assigned_identity_id = azurerm_user_assigned_identity.gha_plan.id
+}
+
+resource "azurerm_role_assignment" "plan_app_reader" {
+  for_each = toset(local.environments)
+
+  scope                = azurerm_resource_group.app[each.key].id
+  role_definition_name = "Reader"
+  principal_id         = azurerm_user_assigned_identity.gha_plan.principal_id
+}
+
+resource "azurerm_role_assignment" "plan_app_storage_key_operator" {
+  for_each = toset(local.environments)
+
+  scope                = azurerm_resource_group.app[each.key].id
+  role_definition_name = "Storage Account Key Operator Service Role"
+  principal_id         = azurerm_user_assigned_identity.gha_plan.principal_id
+}
+
+resource "azurerm_role_assignment" "plan_state_blob_reader" {
+  scope                = azurerm_storage_account.state.id
+  role_definition_name = "Storage Blob Data Reader"
+  principal_id         = azurerm_user_assigned_identity.gha_plan.principal_id
+}

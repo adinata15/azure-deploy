@@ -1,0 +1,160 @@
+{
+  "schema_version": 2,
+  "diagram_type": "workflow",
+  "meta": {
+    "title": "Azure Hello Deploy Path",
+    "locale": "en",
+    "quality_profile": "showcase",
+    "output": "docs/azure-hello-deploy.html",
+    "views": [
+      {
+        "id": "bootstrap",
+        "label": "Local bootstrap",
+        "focus": ["bootstrap", "secrets", "identity"],
+        "note": "The operator creates the identity, federated credential, and state account, then stores GitHub secrets."
+      },
+      {
+        "id": "pr-plan",
+        "label": "Pull request plan",
+        "focus": ["pr", "plan"],
+        "note": "Pull requests authenticate with the pull_request OIDC subject and run terraform plan only."
+      },
+      {
+        "id": "main-apply",
+        "label": "Main apply and smoke",
+        "focus": ["push", "assume", "apply", "smoke"],
+        "note": "Main uses the azure environment subject, assumes the managed identity, applies, deploys, and curls every hello URL."
+      }
+    ]
+  },
+  "lanes": [
+    { "id": "operator", "label": "Operator" },
+    { "id": "github", "label": "GitHub Actions" },
+    { "id": "azure", "label": "Azure" }
+  ],
+  "phases": [
+    { "id": "prep", "label": "Bootstrap", "fromCol": 0, "toCol": 1 },
+    { "id": "review", "label": "Review", "fromCol": 2, "toCol": 3, "variant": "emphasis" },
+    { "id": "ship", "label": "Ship + verify", "fromCol": 4, "toCol": 5, "variant": "dashed" }
+  ],
+  "mainPath": [
+    "bootstrap",
+    "secrets",
+    "pr",
+    "plan",
+    "push",
+    "assume",
+    "apply",
+    "smoke"
+  ],
+  "nodes": [
+    {
+      "id": "bootstrap",
+      "lane": "operator",
+      "col": 0,
+      "type": "frontend",
+      "label": "Local bootstrap",
+      "sublabel": "terraform apply",
+      "width": 140
+    },
+    {
+      "id": "secrets",
+      "lane": "operator",
+      "col": 1,
+      "type": "security",
+      "label": "GitHub secrets",
+      "sublabel": "CLIENT/TENANT/SUB",
+      "width": 140
+    },
+    {
+      "id": "identity",
+      "lane": "azure",
+      "col": 0,
+      "type": "cloud",
+      "label": "Managed identity",
+      "sublabel": "federated credential",
+      "width": 140
+    },
+    {
+      "id": "pr",
+      "lane": "github",
+      "col": 2,
+      "type": "frontend",
+      "label": "Pull request",
+      "sublabel": "OIDC pull_request",
+      "width": 140
+    },
+    {
+      "id": "plan",
+      "lane": "github",
+      "col": 3,
+      "type": "backend",
+      "label": "terraform plan",
+      "sublabel": "azure/login@v3",
+      "width": 140
+    },
+    {
+      "id": "push",
+      "lane": "github",
+      "col": 4,
+      "type": "frontend",
+      "label": "Push to main",
+      "sublabel": "environment azure",
+      "width": 140
+    },
+    {
+      "id": "assume",
+      "lane": "azure",
+      "col": 4,
+      "type": "cloud",
+      "label": "Assume identity",
+      "sublabel": "Contributor + Blob",
+      "width": 140
+    },
+    {
+      "id": "apply",
+      "lane": "azure",
+      "col": 5,
+      "type": "cloud",
+      "label": "Apply + deploy",
+      "sublabel": "web + function zip",
+      "width": 140
+    },
+    {
+      "id": "smoke",
+      "lane": "github",
+      "col": 5,
+      "type": "backend",
+      "label": "Smoke curls",
+      "sublabel": "every hello URL",
+      "width": 140
+    }
+  ],
+  "edges": [
+    { "id": "boot-identity", "from": "bootstrap", "to": "identity", "label": "create trust", "variant": "emphasis" },
+    { "id": "boot-secrets", "from": "bootstrap", "to": "secrets", "variant": "emphasis" },
+    { "id": "secrets-pr", "from": "secrets", "to": "pr", "label": "enable CI" },
+    { "id": "pr-plan", "from": "pr", "to": "plan", "variant": "security" },
+    { "id": "plan-push", "from": "plan", "to": "push", "label": "merge", "variant": "emphasis" },
+    { "id": "push-assume", "from": "push", "to": "assume", "label": "OIDC exchange", "variant": "security" },
+    { "id": "assume-apply", "from": "assume", "to": "apply", "variant": "emphasis" },
+    { "id": "apply-smoke", "from": "apply", "to": "smoke" }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "OIDC and assumed role",
+      "items": [
+        "azure/login@v3 exchanges a GitHub OIDC JWT for the managed identity",
+        "Contributor on rg-azure-hello; Blob Data Contributor on app and state storage"
+      ]
+    },
+    {
+      "dot": "rose",
+      "title": "Destroy gate",
+      "items": [
+        "Only workflow_dispatch with confirm destroy tears the stack down"
+      ]
+    }
+  ]
+}

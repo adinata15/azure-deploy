@@ -1,0 +1,15 @@
+*.js.map
+*.ts
+tsconfig.json
+src
+.git*
+.vscode
+local.settings.json
+test
+tests
+__tests__
+dist/test
+.prettierrc.json
+.prettierignore
+*.md
+.DS_Store

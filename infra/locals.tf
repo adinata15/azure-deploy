@@ -1,0 +1,27 @@
+data "azurerm_client_config" "current" {}
+data "azurerm_subscription" "current" {}
+
+data "azurerm_resource_group" "app" {
+  name = var.resource_group_name
+}
+
+locals {
+  suffix                = substr(replace(data.azurerm_subscription.current.subscription_id, "-", ""), 0, 8)
+  project_short         = substr(var.project_name, 0, 8)
+  name_prefix           = "${var.project_name}-${var.environment}"
+  storage_base          = "st${local.project_short}${var.environment}"
+  web_storage_name      = "${local.storage_base}w${local.suffix}"
+  function_storage_name = "${local.storage_base}f${local.suffix}"
+  function_name         = "func-${local.name_prefix}-${local.suffix}"
+  plan_name             = "asp-${local.name_prefix}-${local.suffix}"
+  apim_name             = "apim-${local.name_prefix}-${local.suffix}"
+  frontdoor_profile     = "afd-${local.name_prefix}-${local.suffix}"
+  frontdoor_endpoint    = "afd${local.project_short}${var.environment}${local.suffix}"
+
+  tags = {
+    project     = var.project_name
+    environment = var.environment
+    managed_by  = "terraform"
+    purpose     = "hello-stack"
+  }
+}

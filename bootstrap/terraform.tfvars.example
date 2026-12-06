@@ -1,0 +1,3 @@
+github_org  = "YOUR_GITHUB_ORG_OR_USER"
+github_repo = "azure_hello"
+location    = "eastus"

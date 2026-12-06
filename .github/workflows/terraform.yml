@@ -1,0 +1,354 @@
+name: Terraform
+
+on:
+  pull_request:
+    branches: [develop, uat, main]
+    paths:
+      - "infra/**"
+      - "web/**"
+      - "functions/**"
+      - ".github/workflows/terraform.yml"
+  push:
+    branches: [develop, uat, main]
+    paths:
+      - "infra/**"
+      - "web/**"
+      - "functions/**"
+      - ".github/workflows/terraform.yml"
+  workflow_dispatch:
+    inputs:
+      action:
+        description: "Terraform action to run"
+        required: true
+        type: choice
+        options:
+          - plan
+          - apply
+          - destroy
+      environment:
+        description: "Target stage"
+        required: true
+        type: choice
+        options:
+          - dev
+          - uat
+          - prod
+      confirm:
+        description: "Type destroy to allow destroy"
+        required: false
+        type: string
+        default: ""
+
+concurrency:
+  # One lock per stage. Dispatch uses the chosen environment; push/PR map the branch.
+  group: >-
+    terraform-${{
+      github.event_name == 'workflow_dispatch' && inputs.environment
+      || (github.event_name == 'pull_request'
+          && (github.base_ref == 'develop' && 'dev'
+              || github.base_ref == 'uat' && 'uat'
+              || 'prod')
+          || (github.ref_name == 'develop' && 'dev'
+              || github.ref_name == 'uat' && 'uat'
+              || 'prod'))
+    }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  id-token: write
+  contents: read
+
+env:
+  ARM_USE_CLI: "true"
+  TF_IN_AUTOMATION: "true"
+  TF_INPUT: "false"
+
+jobs:
+  resolve:
+    name: Resolve stage
+    runs-on: ubuntu-latest
+    outputs:
+      stage: ${{ steps.map.outputs.stage }}
+      branch: ${{ steps.map.outputs.branch }}
+    steps:
+      - name: Map branch to stage
+        id: map
+        run: |
+          set -euo pipefail
+          if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
+            STAGE="${{ inputs.environment }}"
+            case "${STAGE}" in
+              dev) BRANCH="develop" ;;
+              uat) BRANCH="uat" ;;
+              prod) BRANCH="main" ;;
+              *)
+                echo "Unknown environment: ${STAGE}" >&2
+                exit 1
+                ;;
+            esac
+          elif [[ "${{ github.event_name }}" == "pull_request" ]]; then
+            BRANCH="${{ github.base_ref }}"
+          else
+            BRANCH="${{ github.ref_name }}"
+          fi
+
+          case "${BRANCH}" in
+            develop) STAGE="dev" ;;
+            uat) STAGE="uat" ;;
+            main) STAGE="prod" ;;
+            *)
+              echo "No stage mapping for branch: ${BRANCH}" >&2
+              exit 1
+              ;;
+          esac
+
+          echo "stage=${STAGE}" >> "$GITHUB_OUTPUT"
+          echo "branch=${BRANCH}" >> "$GITHUB_OUTPUT"
+          echo "Resolved stage=${STAGE} branch=${BRANCH}"
+
+  functions:
+    name: Format and test
+    if: >
+      github.event_name == 'pull_request' ||
+      github.event_name == 'push' ||
+      (github.event_name == 'workflow_dispatch' && inputs.action != 'destroy')
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: functions/hello
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: functions/hello/package-lock.json
+
+      - name: Install
+        run: npm ci
+
+      - name: Format check
+        run: npm run format:check
+
+      - name: Test
+        run: npm test
+
+  plan:
+    name: Plan
+    needs: [resolve, functions]
+    if: >
+      always() &&
+      needs.resolve.result == 'success' &&
+      needs.functions.result == 'success' &&
+      (github.event_name == 'pull_request' ||
+      (github.event_name == 'workflow_dispatch' && inputs.action == 'plan'))
+    runs-on: ubuntu-latest
+    # PRs use the read-only plan identity (no environment). Manual plans use the
+    # stage environment so the OIDC subject matches a deploy federated credential.
+    environment: ${{ github.event_name == 'workflow_dispatch' && needs.resolve.outputs.stage || fromJSON('null') }}
+    defaults:
+      run:
+        working-directory: infra
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Azure login (OIDC)
+        uses: azure/login@v3
+        with:
+          client-id: ${{ github.event_name == 'pull_request' && secrets.AZURE_PLAN_CLIENT_ID || secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_wrapper: false
+
+      - name: Terraform Init
+        run: |
+          terraform init -input=false \
+            -backend-config="storage_account_name=${{ vars.TF_STATE_STORAGE_ACCOUNT }}" \
+            -backend-config="key=azure-hello-${{ needs.resolve.outputs.stage }}.tfstate"
+
+      - name: Terraform Plan
+        run: |
+          LOCK_FLAG=""
+          if [[ "${{ github.event_name }}" == "pull_request" ]]; then
+            LOCK_FLAG="-lock=false"
+          fi
+          terraform plan -input=false -no-color ${LOCK_FLAG} \
+            -var-file="envs/${{ needs.resolve.outputs.stage }}.tfvars"
+
+  apply:
+    name: Apply and smoke
+    needs: [resolve, functions]
+    if: >
+      always() &&
+      needs.resolve.result == 'success' &&
+      needs.functions.result == 'success' &&
+      ((github.event_name == 'push' && (github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/uat' || github.ref == 'refs/heads/main')) ||
+      (github.event_name == 'workflow_dispatch' && inputs.action == 'apply'))
+    runs-on: ubuntu-latest
+    environment: ${{ needs.resolve.outputs.stage }}
+    defaults:
+      run:
+        working-directory: infra
+    outputs:
+      function_app_name: ${{ steps.outputs.outputs.function_app_name }}
+      smoke_urls: ${{ steps.outputs.outputs.smoke_urls }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Azure login (OIDC deploy identity)
+        uses: azure/login@v3
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_wrapper: false
+
+      - name: Terraform Init
+        run: |
+          terraform init -input=false \
+            -backend-config="storage_account_name=${{ vars.TF_STATE_STORAGE_ACCOUNT }}" \
+            -backend-config="key=azure-hello-${{ needs.resolve.outputs.stage }}.tfstate"
+
+      - name: Terraform Apply
+        run: |
+          terraform apply -input=false -auto-approve -no-color \
+            -var-file="envs/${{ needs.resolve.outputs.stage }}.tfvars"
+
+      - name: Export outputs
+        id: outputs
+        run: |
+          FUNCTION_APP_NAME="$(terraform output -raw function_app_name)"
+          SMOKE_URLS="$(terraform output -json smoke_urls)"
+          echo "function_app_name=${FUNCTION_APP_NAME}" >> "$GITHUB_OUTPUT"
+          {
+            echo "smoke_urls<<EOF"
+            echo "${SMOKE_URLS}"
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: functions/hello/package-lock.json
+
+      - name: Build function app
+        working-directory: functions/hello
+        run: |
+          npm ci
+          npm run build
+          npm prune --omit=dev
+
+      - name: Deploy function app
+        uses: Azure/functions-action@v1
+        with:
+          app-name: ${{ steps.outputs.outputs.function_app_name }}
+          package: functions/hello
+          respect-funcignore: true
+
+      - name: Smoke curl checks
+        env:
+          SMOKE_URLS: ${{ steps.outputs.outputs.smoke_urls }}
+        run: |
+          set -euo pipefail
+          python3 <<'PY'
+          import json, os, time, urllib.request
+
+          urls = json.loads(os.environ["SMOKE_URLS"])
+          expected = {
+              "function_direct": "hello from function",
+              "function_health": "ok",
+              "apim_hello": "hello from api gateway",
+              "apim_function": "hello from function",
+              "web_static": "hello from blob storage",
+              "frontdoor_web": "hello from blob storage",
+              "frontdoor_cdn": "hello from cdn",
+              "frontdoor_gateway": "hello from api gateway",
+              "frontdoor_function": "hello from function",
+          }
+
+          def fetch(url: str) -> str:
+              req = urllib.request.Request(url, method="GET")
+              with urllib.request.urlopen(req, timeout=30) as resp:
+                  return resp.read().decode("utf-8", errors="replace")
+
+          failures = []
+          for key, needle in expected.items():
+              if key not in urls:
+                  continue
+              url = urls[key]
+              body = ""
+              last_error = None
+              for attempt in range(1, 13):
+                  try:
+                      body = fetch(url)
+                      if needle in body:
+                          print(f"OK {key}: {url}")
+                          break
+                      last_error = f"missing {needle!r} in body {body!r}"
+                  except Exception as exc:  # noqa: BLE001
+                      last_error = str(exc)
+                  time.sleep(min(5 * attempt, 30))
+              else:
+                  failures.append(f"{key} ({url}): {last_error}")
+
+          if failures:
+              print("Smoke failures:")
+              for item in failures:
+                  print(f" - {item}")
+              raise SystemExit(1)
+          print("All smoke checks passed.")
+          PY
+
+  destroy:
+    name: Destroy
+    needs: resolve
+    if: >
+      github.event_name == 'workflow_dispatch' &&
+      inputs.action == 'destroy' &&
+      inputs.confirm == 'destroy'
+    runs-on: ubuntu-latest
+    environment: ${{ needs.resolve.outputs.stage }}
+    defaults:
+      run:
+        working-directory: infra
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Azure login (OIDC deploy identity)
+        uses: azure/login@v3
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_wrapper: false
+
+      - name: Terraform Init
+        run: |
+          terraform init -input=false \
+            -backend-config="storage_account_name=${{ vars.TF_STATE_STORAGE_ACCOUNT }}" \
+            -backend-config="key=azure-hello-${{ needs.resolve.outputs.stage }}.tfstate"
+
+      - name: Terraform Destroy
+        run: |
+          terraform destroy -input=false -auto-approve -no-color \
+            -var-file="envs/${{ needs.resolve.outputs.stage }}.tfvars"

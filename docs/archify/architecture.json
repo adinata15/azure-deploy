@@ -1,0 +1,166 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "Azure Hello Runtime",
+    "locale": "en",
+    "quality_profile": "showcase",
+    "output": "docs/azure-hello-architecture.html",
+    "views": [
+      {
+        "id": "edge-path",
+        "label": "Edge entry",
+        "focus": ["caller", "dns", "afd"],
+        "note": "Callers resolve Azure platform DNS and enter through Front Door Standard."
+      },
+      {
+        "id": "static-and-cdn",
+        "label": "Static page and CDN hello",
+        "focus": ["afd", "blob", "func"],
+        "note": "Front Door caches the blob page at / and the function CDN body at /cdn."
+      },
+      {
+        "id": "gateway-chain",
+        "label": "Gateway and function chain",
+        "focus": ["afd", "apim", "func"],
+        "note": "Front Door /gateway and /function reach API Management; /function proxies to the Function App."
+      }
+    ]
+  },
+  "components": [
+    {
+      "id": "caller",
+      "type": "external",
+      "label": "Caller",
+      "sublabel": "curl / browser",
+      "pos": [48, 300],
+      "size": [130, 64]
+    },
+    {
+      "id": "dns",
+      "type": "cloud",
+      "label": "Azure Platform DNS",
+      "sublabel": "DNS · default hostnames",
+      "pos": [250, 300],
+      "size": [160, 64]
+    },
+    {
+      "id": "afd",
+      "type": "cloud",
+      "label": "Azure Front Door",
+      "sublabel": "CDN + load balancer",
+      "pos": [490, 300],
+      "size": [170, 64],
+      "tag": "X-Served-By"
+    },
+    {
+      "id": "blob",
+      "type": "frontend",
+      "label": "Blob Static Website",
+      "sublabel": "object storage",
+      "pos": [760, 80],
+      "size": [180, 64]
+    },
+    {
+      "id": "apim",
+      "type": "backend",
+      "label": "API Management",
+      "sublabel": "API gateway",
+      "pos": [760, 300],
+      "size": [180, 64],
+      "tag": "hello from api gateway"
+    },
+    {
+      "id": "func",
+      "type": "backend",
+      "label": "Function App",
+      "sublabel": "serverless compute",
+      "pos": [1040, 300],
+      "size": [170, 64],
+      "tag": "hello from function"
+    }
+  ],
+  "connections": [
+    {
+      "id": "caller-dns",
+      "from": "caller",
+      "to": "dns",
+      "variant": "emphasis"
+    },
+    {
+      "id": "dns-afd",
+      "from": "dns",
+      "to": "afd",
+      "label": "*.azurefd.net"
+    },
+    {
+      "id": "afd-blob",
+      "from": "afd",
+      "to": "blob",
+      "label": "/ cached HTTPS",
+      "variant": "emphasis",
+      "fromSide": "top",
+      "toSide": "left",
+      "labelDy": -28
+    },
+    {
+      "id": "afd-apim",
+      "from": "afd",
+      "to": "apim",
+      "label": "/gateway /function",
+      "variant": "emphasis",
+      "labelDy": 36
+    },
+    {
+      "id": "afd-func-cdn",
+      "from": "afd",
+      "to": "func",
+      "label": "/cdn cached HTTPS",
+      "fromSide": "bottom",
+      "toSide": "bottom",
+      "labelDy": 40
+    },
+    {
+      "id": "apim-func",
+      "from": "apim",
+      "to": "func",
+      "label": "/function HTTPS"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "Edge",
+      "items": [
+        "Front Door Standard is the CDN and the global load balancer",
+        "Azure platform DNS also publishes direct *.web.core.windows.net, *.azure-api.net, and *.azurewebsites.net hostnames"
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "Hello replies",
+      "items": [
+        "Blob static page returns hello from blob storage",
+        "API Management returns hello from api gateway",
+        "Function App returns hello from function and hello from cdn"
+      ]
+    },
+    {
+      "dot": "amber",
+      "title": "Credit-safe shape",
+      "items": [
+        "Consumption Function and API Management stay near zero at demo traffic",
+        "Front Door Standard is the main ongoing cost"
+      ]
+    },
+    {
+      "dot": "rose",
+      "title": "Access control",
+      "items": [
+        "No VNet, so no network security group",
+        "Storage network ACL default Allow; containers private, no anonymous blob API",
+        "Static website endpoint is the only public blob read path"
+      ]
+    }
+  ]
+}
