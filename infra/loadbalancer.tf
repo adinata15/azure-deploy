@@ -12,6 +12,12 @@ resource "azurerm_subnet" "vm" {
   resource_group_name  = data.azurerm_resource_group.app.name
   virtual_network_name = azurerm_virtual_network.vm.name
   address_prefixes     = ["10.0.1.0/24"]
+
+  # The subnet references the VNet by name, so a VNet replacement (for example a
+  # region change) keeps the same id and would otherwise leave the new VNet empty.
+  lifecycle {
+    replace_triggered_by = [azurerm_virtual_network.vm]
+  }
 }
 
 # NSG on the VM network interface: HTTP from the internet (through the load balancer)

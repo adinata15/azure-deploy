@@ -87,6 +87,44 @@ resource "azurerm_storage_container" "state" {
   container_access_type = "private"
 }
 
+# The state account has shared keys off, so the operator needs a data-plane role
+# to upload the seed state blobs below (subscription Owner has no blob data actions).
+resource "azurerm_role_assignment" "operator_state_blob_owner" {
+  scope                = azurerm_storage_account.state.id
+  role_definition_name = "Storage Blob Data Owner"
+  principal_id         = data.azurerm_client_config.current.object_id
+}
+
+# The read-only plan identity can open an existing state blob but cannot create
+# one, so pull-request plans fail at `terraform init` for a stage that has never
+# been applied. Seed an empty state for stages that have no blob yet. dev is
+# omitted on purpose: its real state already exists. After the first apply, CI
+# owns the content and ignore_changes keeps a later bootstrap apply from
+# resetting it.
+resource "azurerm_storage_blob" "seed_state" {
+  for_each = toset(["uat", "prod"])
+
+  name                 = "azure-hello-${each.key}.tfstate"
+  storage_container_id = azurerm_storage_container.state.id
+  type                 = "Block"
+  content_type         = "application/json"
+  source_content = jsonencode({
+    version           = 4
+    terraform_version = "1.6.0"
+    serial            = 0
+    lineage           = uuidv5("dns", "azure-hello-${each.key}.tfstate")
+    outputs           = {}
+    resources         = []
+    check_results     = null
+  })
+
+  depends_on = [azurerm_role_assignment.operator_state_blob_owner]
+
+  lifecycle {
+    ignore_changes = [source_content, content_md5, content_type]
+  }
+}
+
 resource "azurerm_user_assigned_identity" "gha_deploy" {
   for_each = toset(local.environments)
 
