@@ -5,6 +5,7 @@ Credit-safe Azure reference stack with Terraform and GitHub Actions OIDC.
 - Azure Blob Storage static website — **object storage** (S3-style frontend)
 - Azure Functions Flex Consumption — **serverless compute**
 - Azure API Management Consumption — **API gateway**
+- Azure Standard Load Balancer + Ubuntu VM (Azure counterpart of ELB + EC2) — **regional load balancer and virtual machine** — **all stages**
 - Azure Front Door Standard — **CDN** + global load balancer — **prod only**
 - Azure platform DNS — **DNS** (default `*.azurefd.net`, `*.azure-api.net`, `*.azurewebsites.net`, `*.web.core.windows.net` hostnames)
 - Microsoft Entra ID with GitHub OIDC — **identity and access management (IAM)**
@@ -12,16 +13,28 @@ Credit-safe Azure reference stack with Terraform and GitHub Actions OIDC.
 
 Three stages on one subscription: **dev**, **uat**, and **prod**. Each stage has its own resource group, Terraform state file, deploy identity, and GitHub environment. Front Door runs in prod only so the monthly base fee is paid once.
 
-Azure default hostnames only. No custom DNS zone, Application Gateway, regional load balancer, or VNet.
+Azure default hostnames only. No custom DNS zone or Application Gateway. Each stage has one VNet that holds the VM; the load balancer frontend is a public IP address.
+
+## Load balancer and VM
+
+Every stage runs one Standard public Load Balancer and one small Ubuntu 24.04 VM (`infra/loadbalancer.tf`, `infra/cloud-init.yaml`). The size and region come from the stage tfvars (see below).
+
+- The balancer forwards TCP 80 to the VM and probes `http://<vm>:80/`.
+- The VM has no public IP. An outbound rule on the balancer gives it internet access.
+- Cloud-init starts a small Python HTTP server (systemd unit `hello.service`) that returns `hello from virtual machine`.
+- One backend means the balancer checks health and forwards traffic. It does not split traffic across machines.
+- The URL is HTTP only. A regional load balancer does not terminate TLS.
+- Azure requires an admin credential, so Terraform generates an RSA key (`tls_private_key`). It is never output and lives only in the Terraform state. The NSG has no SSH rule, so nothing can log in over the network.
+- The free subscription cannot create any small VM size in `southeastasia` (every size reports `NotAvailableForSubscription`), and each region has a 4 vCPU quota. The VM, load balancer, and network therefore use `vm_location` and `vm_size` from the stage tfvars: `dev` and `uat` use `eastasia` with `Standard_B2ats_v2`, and `prod` uses `koreacentral` with `Standard_B2ts_v2`. The resource groups stay in `southeastasia`. Check availability with `az vm list-skus --location <region> --resource-type virtualMachines --all` before you change either value.
 
 ## Access control
 
-All services use public Azure endpoints. There is no virtual network, so there is no network security group (NSG, the Azure security group). An NSG attaches only to a subnet or network interface and cannot filter Blob Storage, Functions, API Management, or Front Door.
+Blob Storage, Functions, API Management, and Front Door use public Azure endpoints with no NSG, because an NSG attaches only to a subnet or network interface. The VM network interface has an NSG.
 
 | Layer | Azure control | Setting in this repo |
 | --- | --- | --- |
-| Security group (NSG) | `azurerm_network_security_group` | None. No VNet or subnet exists. |
-| Network ACL (storage firewall) | `network_rules` on each storage account | `default_action = "Allow"`, `bypass = ["AzureServices"]`, `public_network_access_enabled = true` on the web, function, and Terraform state accounts |
+| Security group (NSG) | `azurerm_network_security_group` | On the VM network interface only: TCP 80 from `Internet` and from `AzureLoadBalancer`. No SSH rule. |
+| Network ACL (storage firewall) | `network_rules` on each storage account | `default_action = "Allow"`, `bypass = ["AzureServices"]`, `public_network_access = "Enabled"` on the web, function, and Terraform state accounts |
 | Container ACL | `container_access_type` | `private` on `function-releases` and `tfstate`; `allow_nested_items_to_be_public = false` on every account, so the blob API has no anonymous read |
 | Public read path | Static website endpoint | `https://<web>.web.core.windows.net/` only |
 | Authentication | Managed identity + Entra ID | Function package storage uses `Storage Blob Data Owner` for the function identity; state storage has shared keys off |
@@ -47,15 +60,15 @@ node ~/.claude/skills/archify/bin/archify.mjs deliver workflow docs/archify/depl
 
 | Stage | Azure resource group | GitHub environment | Branch | Front Door |
 | --- | --- | --- | --- | --- |
-| dev | `rg-azure-hello-dev` | `dev` | `develop` | no |
-| uat | `rg-azure-hello-uat` | `uat` | `uat` | no |
-| prod | `rg-azure-hello-prod` | `prod` | `main` | yes |
+| dev | `rg-azure-hello-dev` | `dev` | `dev` | no |
+| uat | `rg-azure-hello-uat` | `uat` | `staging` | no |
+| prod | `rg-azure-hello-prod` | `prod` | `master` | yes |
 
 Promotion flow:
 
-1. Merge into `develop` → apply **dev**
-2. Merge `develop` into `uat` → apply **uat**
-3. Merge `uat` into `main` → apply **prod** (waits for a GitHub environment reviewer)
+1. Merge into `dev` → apply **dev**
+2. Merge `dev` into `staging` → apply **uat**
+3. Merge `staging` into `master` → apply **prod** (waits for a GitHub environment reviewer)
 
 Pull requests into those branches run **plan only** for the matching stage.
 
@@ -68,21 +81,22 @@ Pull requests into those branches run **plan only** for the matching stage.
 | `https://<apim>.azure-api.net/hello` | `hello from api gateway` | all |
 | `https://<apim>.azure-api.net/function` | `hello from function` | all |
 | `https://<web>.web.core.windows.net/` | page text `hello from blob storage` | all |
+| `http://<lb-public-ip>/` | `hello from virtual machine` | all |
 | `https://<endpoint>.azurefd.net/` | same page, cached, `X-Served-By: azure-front-door` | prod |
 | `https://<endpoint>.azurefd.net/cdn` | `hello from cdn` | prod |
 | `https://<endpoint>.azurefd.net/gateway` | `hello from api gateway` | prod |
 | `https://<endpoint>.azurefd.net/function` | `hello from function` | prod |
 
-Terraform prints every URL in `infra` outputs after apply. `smoke_urls` omits Front Door keys when `enable_frontdoor` is false.
+Terraform prints every URL in `infra` outputs after apply. `smoke_urls` omits Front Door keys when `enable_frontdoor` is false and always includes `lb_hello`. The VM boots on first apply, so the smoke check retries for several minutes.
 
 ## Free credit guide
 
 1. Create an [Azure free account](https://azure.microsoft.com/free/) and copy the subscription id. Confirm the current **$200 / 30 days** credit and always-free quotas in the portal before you apply.
-2. Expect **Front Door Standard** (prod only) to be the main draw on that credit. It has a monthly base fee even at zero traffic. Storage, Functions Flex Consumption, and API Management Consumption stay near zero at hello-world volume. Check current pricing before you leave the stack running.
+2. Expect **Front Door Standard** (prod only) and, on every stage, the **Standard Load Balancer, its static public IP, and the small VM with its OS disk** to be the main draw on that credit. They bill while they exist, even at zero traffic. Storage, Functions Flex Consumption, and API Management Consumption stay near zero at hello-world volume. Check current pricing before you leave the stack running.
 3. Do not convert the subscription to uncapped pay-as-you-go until you intend to keep the stack.
-4. Destroy the prod stack the same day if the goal is to keep the credit. Front Door keeps billing until Azure finishes deleting it. Dev and uat skip Front Door.
+4. Destroy the stages the same day if the goal is to keep the credit. Front Door keeps billing until Azure finishes deleting it. Dev and uat skip Front Door but still run the load balancer and VM.
 
-Left out on purpose (they burn credit fast): Application Gateway, regional Load Balancer, Front Door Premium, API Management Developer/Standard, Log Analytics, second region, Front Door in every stage.
+Left out on purpose (they burn credit fast): Application Gateway, Front Door Premium, API Management Developer/Standard, Log Analytics, second region, Front Door in every stage.
 
 ## Prerequisites
 
@@ -110,21 +124,21 @@ Bootstrap creates:
 
 - App resource groups `rg-azure-hello-dev`, `rg-azure-hello-uat`, `rg-azure-hello-prod`
 - `rg-azure-hello-tfstate` with a versioned state storage account and container `tfstate`
-- Deploy identities `id-azurehello-gha-dev|uat|prod` with federated credentials for `repo:ORG/REPO:environment:dev|uat|prod`
-- Plan identity `id-azurehello-gha-plan` with a federated credential for `repo:ORG/REPO:pull_request`
-- Role assignments: each deploy identity is **Contributor** and **Storage Blob Data Contributor** on its app resource group, and **Storage Blob Data Contributor** on the state account; the plan identity is **Reader** and **Storage Account Key Operator Service Role** on the three app resource groups, and **Storage Blob Data Reader** on the state account
+- Deploy identities `id-azurehello-gha-dev|uat|prod` with federated credentials for `repo:ORG@OWNER_ID/REPO@REPO_ID:environment:dev|uat|prod`
+- Plan identity `id-azurehello-gha-plan` with a federated credential for `repo:ORG@OWNER_ID/REPO@REPO_ID:pull_request`
+- Role assignments: each deploy identity is **Contributor** and **Storage Blob Data Contributor** on its app resource group, plus **Role Based Access Control Administrator** on that group limited by a condition to creating and deleting **Storage Blob Data Owner** assignments (the Function App identity needs one on its package account), and **Storage Blob Data Contributor** on the state account; the plan identity is **Reader**, **Storage Account Key Operator Service Role**, **Storage Blob Data Reader**, and a custom read-only role (`azurehello-plan-site-config-reader`, one action: `Microsoft.Web/sites/config/list/action`) on the three app resource groups, and **Storage Blob Data Reader** on the state account
 
 Bootstrap state stays local and is gitignored. CI cannot delete the state account or the identities.
 
 ## 2. GitHub branches, environments, and OIDC
 
-Create long-lived branches from `main`:
+Create long-lived branches from `master`:
 
 ```bash
-git branch develop main
-git branch uat main
-git push -u origin develop
-git push -u origin uat
+git branch dev master
+git branch staging master
+git push -u origin dev
+git push -u origin staging
 ```
 
 After bootstrap, wire secrets and environments:
@@ -135,7 +149,7 @@ chmod +x scripts/setup-github-environments.sh
 # or: ./scripts/setup-github-environments.sh OWNER/REPO
 ```
 
-The script creates GitHub environments **`dev`**, **`uat`**, and **`prod`**, limits each to its branch (`develop`, `uat`, `main`), adds the logged-in user as a required reviewer on **prod** (self-approval allowed), and writes:
+The script creates GitHub environments **`dev`**, **`uat`**, and **`prod`**, limits each to its branch (`dev`, `staging`, `master`), adds the logged-in user as a required reviewer on **prod** (self-approval allowed), and writes:
 
 | Location | Name | Bootstrap output |
 | --- | --- | --- |
@@ -149,8 +163,10 @@ Token trust:
 
 - Issuer `https://token.actions.githubusercontent.com`
 - Audience `api://AzureADTokenExchange`
-- Subject `repo:ORG/REPO:pull_request` for pull-request plan (plan identity)
-- Subject `repo:ORG/REPO:environment:dev|uat|prod` for apply, manual plan, and destroy (deploy identity for that stage)
+- Subject `repo:ORG@OWNER_ID/REPO@REPO_ID:pull_request` for pull-request plan (plan identity)
+- Subject `repo:ORG@OWNER_ID/REPO@REPO_ID:environment:dev|uat|prod` for apply, manual plan, and destroy (deploy identity for that stage)
+
+GitHub includes the numeric owner and repository ids in the OIDC subject for repositories created after 15 July 2026. Bootstrap reads those ids from the GitHub API and writes them into the federated credentials.
 
 Each Azure job runs `azure/login@v3` with `id-token: write`, then Terraform uses `ARM_USE_CLI=true`. State keys are `azure-hello-dev.tfstate`, `azure-hello-uat.tfstate`, and `azure-hello-prod.tfstate`.
 
@@ -162,7 +178,7 @@ Push to a stage branch (or run **Actions → Terraform → Run workflow**):
 2. Deploy the function package with `Azure/functions-action`
 3. Curl every URL in `smoke_urls` with retries for cold start
 
-Pull requests into `develop`, `uat`, or `main` that touch `infra/**`, `web/**`, `functions/**`, or the workflow run **plan only** for that stage (`-lock=false`).
+Pull requests into `dev`, `staging`, or `master` that touch `infra/**`, `web/**`, `functions/**`, or the workflow run **plan only** for that stage (`-lock=false`).
 
 ### Manual destroy
 
@@ -202,6 +218,7 @@ terraform output -json smoke_urls
 curl -sS "$(terraform output -raw function_hello_url)"
 curl -sS "$(terraform output -raw apim_hello_url)"
 curl -sS "$(terraform output -raw web_url)"
+curl -sS "$(terraform output -raw lb_hello_url)"   # hello from virtual machine
 # prod only:
 curl -sS "$(terraform output -raw frontdoor_web_url)"
 curl -sSI "$(terraform output -raw frontdoor_cdn_url)"   # look for X-Served-By
@@ -222,8 +239,8 @@ terraform destroy
 
 ```
 bootstrap/          one-time identity, state, OIDC trust (all stages)
-infra/              app stack (storage, function, APIM, Front Door on prod)
-infra/envs/         per-stage tfvars (dev, uat, prod)
+infra/              app stack (storage, function, APIM, load balancer + VM, Front Door on prod)
+infra/envs/         per-stage tfvars (dev, uat, prod); committed because they hold no secrets
 web/index.html      static frontend
 functions/hello/    TypeScript Node.js 22 Function App
 .github/workflows/  plan / apply / smoke / destroy per stage

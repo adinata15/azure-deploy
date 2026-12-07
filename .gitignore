@@ -4,6 +4,7 @@
 *.tfstate.*
 *.tfvars
 !*.tfvars.example
+!infra/envs/*.tfvars
 crash.log
 crash.*.log
 override.tf

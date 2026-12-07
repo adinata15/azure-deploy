@@ -148,7 +148,7 @@ resource "azurerm_cdn_frontdoor_rule" "served_by" {
   name                      = "servedby"
   cdn_frontdoor_rule_set_id = azurerm_cdn_frontdoor_rule_set.headers[0].id
   order                     = 1
-  behavior_on_match         = "Continue"
+  behaviour_on_match        = "Continue"
 
   actions {
     modify_response_header {
@@ -181,12 +181,12 @@ resource "azurerm_cdn_frontdoor_rule" "cdn_to_api" {
   name                      = "cdntoapi"
   cdn_frontdoor_rule_set_id = azurerm_cdn_frontdoor_rule_set.rewrites[0].id
   order                     = 1
-  behavior_on_match         = "Continue"
+  behaviour_on_match        = "Continue"
 
   conditions {
-    url_path_condition {
-      operator     = "equal"
-      match_values = ["cdn"]
+    request_path {
+      operator = "Equal"
+      values   = ["cdn"]
     }
   }
 
@@ -210,12 +210,12 @@ resource "azurerm_cdn_frontdoor_rule" "gateway_to_hello" {
   name                      = "gatewaytohello"
   cdn_frontdoor_rule_set_id = azurerm_cdn_frontdoor_rule_set.rewrites[0].id
   order                     = 2
-  behavior_on_match         = "Continue"
+  behaviour_on_match        = "Continue"
 
   conditions {
-    url_path_condition {
-      operator     = "equal"
-      match_values = ["gateway"]
+    request_path {
+      operator = "Equal"
+      values   = ["gateway"]
     }
   }
 

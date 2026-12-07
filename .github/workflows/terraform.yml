@@ -2,14 +2,14 @@ name: Terraform
 
 on:
   pull_request:
-    branches: [develop, uat, main]
+    branches: [dev, staging, master]
     paths:
       - "infra/**"
       - "web/**"
       - "functions/**"
       - ".github/workflows/terraform.yml"
   push:
-    branches: [develop, uat, main]
+    branches: [dev, staging, master]
     paths:
       - "infra/**"
       - "web/**"
@@ -45,11 +45,11 @@ concurrency:
     terraform-${{
       github.event_name == 'workflow_dispatch' && inputs.environment
       || (github.event_name == 'pull_request'
-          && (github.base_ref == 'develop' && 'dev'
-              || github.base_ref == 'uat' && 'uat'
+          && (github.base_ref == 'dev' && 'dev'
+              || github.base_ref == 'staging' && 'uat'
               || 'prod')
-          || (github.ref_name == 'develop' && 'dev'
-              || github.ref_name == 'uat' && 'uat'
+          || (github.ref_name == 'dev' && 'dev'
+              || github.ref_name == 'staging' && 'uat'
               || 'prod'))
     }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -78,9 +78,9 @@ jobs:
           if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
             STAGE="${{ inputs.environment }}"
             case "${STAGE}" in
-              dev) BRANCH="develop" ;;
-              uat) BRANCH="uat" ;;
-              prod) BRANCH="main" ;;
+              dev) BRANCH="dev" ;;
+              uat) BRANCH="staging" ;;
+              prod) BRANCH="master" ;;
               *)
                 echo "Unknown environment: ${STAGE}" >&2
                 exit 1
@@ -93,9 +93,9 @@ jobs:
           fi
 
           case "${BRANCH}" in
-            develop) STAGE="dev" ;;
-            uat) STAGE="uat" ;;
-            main) STAGE="prod" ;;
+            dev) STAGE="dev" ;;
+            staging) STAGE="uat" ;;
+            master) STAGE="prod" ;;
             *)
               echo "No stage mapping for branch: ${BRANCH}" >&2
               exit 1
@@ -190,7 +190,7 @@ jobs:
       always() &&
       needs.resolve.result == 'success' &&
       needs.functions.result == 'success' &&
-      ((github.event_name == 'push' && (github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/uat' || github.ref == 'refs/heads/main')) ||
+      ((github.event_name == 'push' && (github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/staging' || github.ref == 'refs/heads/master')) ||
       (github.event_name == 'workflow_dispatch' && inputs.action == 'apply'))
     runs-on: ubuntu-latest
     environment: ${{ needs.resolve.outputs.stage }}
@@ -275,6 +275,7 @@ jobs:
               "apim_hello": "hello from api gateway",
               "apim_function": "hello from function",
               "web_static": "hello from blob storage",
+              "lb_hello": "hello from virtual machine",
               "frontdoor_web": "hello from blob storage",
               "frontdoor_cdn": "hello from cdn",
               "frontdoor_gateway": "hello from api gateway",
@@ -293,7 +294,7 @@ jobs:
               url = urls[key]
               body = ""
               last_error = None
-              for attempt in range(1, 13):
+              for attempt in range(1, 19):
                   try:
                       body = fetch(url)
                       if needle in body:
