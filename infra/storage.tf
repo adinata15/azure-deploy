@@ -34,10 +34,10 @@ data "azurerm_storage_container" "web" {
 }
 
 resource "azurerm_storage_blob" "index" {
-  name                   = "index.html"
-  storage_container_id   = data.azurerm_storage_container.web.id
-  type                   = "Block"
-  content_type           = "text/html"
-  source                 = "${path.module}/../web/index.html"
-  content_md5            = filemd5("${path.module}/../web/index.html")
+  name                 = "index.html"
+  storage_container_id = data.azurerm_storage_container.web.id
+  type                 = "Block"
+  content_type         = "text/html"
+  source               = "${path.module}/../web/index.html"
+  content_md5          = filemd5("${path.module}/../web/index.html")
 }
