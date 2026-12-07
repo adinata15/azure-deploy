@@ -232,7 +232,16 @@ jobs:
         run: |
           FUNCTION_APP_NAME="$(terraform output -raw function_app_name)"
           SMOKE_URLS="$(terraform output -json smoke_urls)"
-          FRONTDOOR_ENDPOINT_ID="$(terraform output -json frontdoor_endpoint_id)"
+          # Terraform drops a null root output from state. Dev and uat leave
+          # Front Door off, so frontdoor_endpoint_id is absent there.
+          if ! FRONTDOOR_ENDPOINT_ID="$(terraform output -json frontdoor_endpoint_id 2>/tmp/frontdoor-output.err)"; then
+            if grep -q 'Output "frontdoor_endpoint_id" not found' /tmp/frontdoor-output.err; then
+              FRONTDOOR_ENDPOINT_ID=null
+            else
+              cat /tmp/frontdoor-output.err >&2
+              exit 1
+            fi
+          fi
           echo "function_app_name=${FUNCTION_APP_NAME}" >> "$GITHUB_OUTPUT"
           {
             echo "smoke_urls<<EOF"
