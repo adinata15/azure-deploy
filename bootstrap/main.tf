@@ -1,14 +1,33 @@
 data "azurerm_client_config" "current" {}
 data "azurerm_subscription" "current" {}
 
+# Repositories created after 2026-07-15 send immutable OIDC subjects:
+# repo:<owner>@<owner id>/<repo>@<repo id>:...
+data "http" "github_repository" {
+  url = "https://api.github.com/repos/${var.github_org}/${var.github_repo}"
+
+  request_headers = {
+    Accept = "application/vnd.github+json"
+  }
+
+  lifecycle {
+    postcondition {
+      condition     = self.status_code == 200
+      error_message = "GitHub repository lookup failed with HTTP ${self.status_code}."
+    }
+  }
+}
+
 locals {
-  environments       = ["dev", "uat", "prod"]
-  suffix             = substr(replace(data.azurerm_subscription.current.subscription_id, "-", ""), 0, 8)
-  state_rg_name      = "rg-azure-hello-tfstate"
-  state_account_name = "st${var.project_name}tf${local.suffix}"
-  plan_identity_name = "id-${var.project_name}-gha-plan"
-  github_issuer      = "https://token.actions.githubusercontent.com"
-  github_audience    = "api://AzureADTokenExchange"
+  environments          = ["dev", "uat", "prod"]
+  suffix                = substr(replace(data.azurerm_subscription.current.subscription_id, "-", ""), 0, 8)
+  state_rg_name         = "rg-azure-hello-tfstate"
+  state_account_name    = "st${var.project_name}tf${local.suffix}"
+  plan_identity_name    = "id-${var.project_name}-gha-plan"
+  github_issuer         = "https://token.actions.githubusercontent.com"
+  github_audience       = "api://AzureADTokenExchange"
+  github_repository     = jsondecode(data.http.github_repository.response_body)
+  github_subject_prefix = "repo:${var.github_org}@${local.github_repository.owner.id}/${var.github_repo}@${local.github_repository.id}"
   common_tags = {
     project    = var.project_name
     managed_by = "terraform"
@@ -82,7 +101,7 @@ resource "azurerm_federated_identity_credential" "deploy_environment" {
   name                      = "github-environment-${each.key}"
   audience                  = [local.github_audience]
   issuer                    = local.github_issuer
-  subject                   = "repo:${var.github_org}/${var.github_repo}:environment:${each.key}"
+  subject                   = "${local.github_subject_prefix}:environment:${each.key}"
   user_assigned_identity_id = azurerm_user_assigned_identity.gha_deploy[each.key].id
 }
 
@@ -121,7 +140,7 @@ resource "azurerm_federated_identity_credential" "plan_pull_request" {
   name                      = "github-pull-request"
   audience                  = [local.github_audience]
   issuer                    = local.github_issuer
-  subject                   = "repo:${var.github_org}/${var.github_repo}:pull_request"
+  subject                   = "${local.github_subject_prefix}:pull_request"
   user_assigned_identity_id = azurerm_user_assigned_identity.gha_plan.id
 }
 

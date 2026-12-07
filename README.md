@@ -124,8 +124,8 @@ Bootstrap creates:
 
 - App resource groups `rg-azure-hello-dev`, `rg-azure-hello-uat`, `rg-azure-hello-prod`
 - `rg-azure-hello-tfstate` with a versioned state storage account and container `tfstate`
-- Deploy identities `id-azurehello-gha-dev|uat|prod` with federated credentials for `repo:ORG/REPO:environment:dev|uat|prod`
-- Plan identity `id-azurehello-gha-plan` with a federated credential for `repo:ORG/REPO:pull_request`
+- Deploy identities `id-azurehello-gha-dev|uat|prod` with federated credentials for `repo:ORG@OWNER_ID/REPO@REPO_ID:environment:dev|uat|prod`
+- Plan identity `id-azurehello-gha-plan` with a federated credential for `repo:ORG@OWNER_ID/REPO@REPO_ID:pull_request`
 - Role assignments: each deploy identity is **Contributor** and **Storage Blob Data Contributor** on its app resource group, and **Storage Blob Data Contributor** on the state account; the plan identity is **Reader** and **Storage Account Key Operator Service Role** on the three app resource groups, and **Storage Blob Data Reader** on the state account
 
 Bootstrap state stays local and is gitignored. CI cannot delete the state account or the identities.
@@ -163,8 +163,10 @@ Token trust:
 
 - Issuer `https://token.actions.githubusercontent.com`
 - Audience `api://AzureADTokenExchange`
-- Subject `repo:ORG/REPO:pull_request` for pull-request plan (plan identity)
-- Subject `repo:ORG/REPO:environment:dev|uat|prod` for apply, manual plan, and destroy (deploy identity for that stage)
+- Subject `repo:ORG@OWNER_ID/REPO@REPO_ID:pull_request` for pull-request plan (plan identity)
+- Subject `repo:ORG@OWNER_ID/REPO@REPO_ID:environment:dev|uat|prod` for apply, manual plan, and destroy (deploy identity for that stage)
+
+GitHub includes the numeric owner and repository ids in the OIDC subject for repositories created after 15 July 2026. Bootstrap reads those ids from the GitHub API and writes them into the federated credentials.
 
 Each Azure job runs `azure/login@v3` with `id-token: write`, then Terraform uses `ARM_USE_CLI=true`. State keys are `azure-hello-dev.tfstate`, `azure-hello-uat.tfstate`, and `azure-hello-prod.tfstate`.
 
