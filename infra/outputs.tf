@@ -53,6 +53,11 @@ output "frontdoor_endpoint_hostname" {
   value       = var.enable_frontdoor ? azurerm_cdn_frontdoor_endpoint.hello[0].host_name : null
 }
 
+output "frontdoor_endpoint_id" {
+  description = "Front Door endpoint resource id when enabled. The smoke check polls its deploymentStatus."
+  value       = var.enable_frontdoor ? azurerm_cdn_frontdoor_endpoint.hello[0].id : null
+}
+
 output "frontdoor_web_url" {
   description = "Front Door cached static page when enabled."
   value       = var.enable_frontdoor ? "https://${azurerm_cdn_frontdoor_endpoint.hello[0].host_name}/" : null

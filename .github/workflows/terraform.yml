@@ -232,10 +232,14 @@ jobs:
         run: |
           FUNCTION_APP_NAME="$(terraform output -raw function_app_name)"
           SMOKE_URLS="$(terraform output -json smoke_urls)"
+          FRONTDOOR_ENDPOINT_ID="$(terraform output -json frontdoor_endpoint_id)"
           echo "function_app_name=${FUNCTION_APP_NAME}" >> "$GITHUB_OUTPUT"
           {
             echo "smoke_urls<<EOF"
             echo "${SMOKE_URLS}"
+            echo "EOF"
+            echo "frontdoor_endpoint_id<<EOF"
+            echo "${FRONTDOOR_ENDPOINT_ID}"
             echo "EOF"
           } >> "$GITHUB_OUTPUT"
 
@@ -263,12 +267,14 @@ jobs:
       - name: Smoke curl checks
         env:
           SMOKE_URLS: ${{ steps.outputs.outputs.smoke_urls }}
+          FRONTDOOR_ENDPOINT_ID: ${{ steps.outputs.outputs.frontdoor_endpoint_id }}
         run: |
           set -euo pipefail
           python3 <<'PY'
-          import json, os, time, urllib.request
+          import json, os, subprocess, time, urllib.request
 
           urls = json.loads(os.environ["SMOKE_URLS"])
+          endpoint_id = json.loads(os.environ.get("FRONTDOOR_ENDPOINT_ID") or "null")
           expected = {
               "function_direct": "hello from function",
               "function_health": "ok",
@@ -287,34 +293,77 @@ jobs:
               with urllib.request.urlopen(req, timeout=10) as resp:
                   return resp.read().decode("utf-8", errors="replace")
 
-          # One shared deadline for every URL, so a broken stage fails in
-          # about ten minutes instead of waiting for each URL in turn.
-          DEADLINE_SECONDS = 600
+          def deployment_status() -> str:
+              url = f"https://management.azure.com{endpoint_id}?api-version=2025-04-15"
+              proc = subprocess.run(
+                  ["az", "rest", "--method", "get", "--url", url, "--query", "properties.deploymentStatus", "-o", "tsv"],
+                  check=False,
+                  capture_output=True,
+                  text=True,
+              )
+              if proc.returncode != 0:
+                  detail = (proc.stderr or proc.stdout or "az rest failed").strip()
+                  return f"error: {detail}"
+              return proc.stdout.strip() or "unknown"
+
+          # Origins fail in about ten minutes. Front Door waits until the
+          # endpoint deploymentStatus is Succeeded, then curls, within 45 minutes.
+          ORIGIN_DEADLINE_SECONDS = 600
+          FRONTDOOR_DEADLINE_SECONDS = 45 * 60
           PAUSE_SECONDS = 10
 
           pending = {key: urls[key] for key in expected if key in urls}
+          origin_pending = {key: url for key, url in pending.items() if not key.startswith("frontdoor_")}
+          frontdoor_pending = {key: url for key, url in pending.items() if key.startswith("frontdoor_")}
           last_error = {}
-          started = time.monotonic()
 
-          while pending:
-              for key, url in list(pending.items()):
-                  needle = expected[key]
-                  try:
-                      body = fetch(url)
-                      if needle in body:
-                          print(f"OK {key}: {url}")
-                          del pending[key]
-                          continue
-                      last_error[key] = f"missing {needle!r} in body {body!r}"
-                  except Exception as exc:  # noqa: BLE001
-                      last_error[key] = str(exc)
-              if not pending or time.monotonic() - started >= DEADLINE_SECONDS:
-                  break
-              time.sleep(PAUSE_SECONDS)
+          def curl_pending(pending_urls: dict, started: float, deadline: float) -> None:
+              while pending_urls:
+                  for key, url in list(pending_urls.items()):
+                      needle = expected[key]
+                      try:
+                          body = fetch(url)
+                          if needle in body:
+                              print(f"OK {key}: {url}")
+                              del pending_urls[key]
+                              continue
+                          last_error[key] = f"missing {needle!r} in body {body!r}"
+                      except Exception as exc:  # noqa: BLE001
+                          last_error[key] = str(exc)
+                  if not pending_urls or time.monotonic() - started >= deadline:
+                      break
+                  time.sleep(PAUSE_SECONDS)
 
-          if pending:
+          curl_pending(origin_pending, time.monotonic(), ORIGIN_DEADLINE_SECONDS)
+
+          if frontdoor_pending:
+              if not endpoint_id:
+                  for key in frontdoor_pending:
+                      last_error[key] = "Front Door endpoint id is missing, so deploymentStatus was not polled"
+              else:
+                  started = time.monotonic()
+                  announced = None
+                  status = "unknown"
+                  while time.monotonic() - started < FRONTDOOR_DEADLINE_SECONDS:
+                      status = deployment_status()
+                      if status != announced:
+                          print(f"Front Door deploymentStatus: {status}")
+                          announced = status
+                      if status == "Succeeded":
+                          break
+                      if status == "Failed" or status.startswith("error:"):
+                          break
+                      time.sleep(PAUSE_SECONDS)
+                  if status != "Succeeded":
+                      for key in frontdoor_pending:
+                          last_error[key] = f"Front Door deploymentStatus: {status}"
+                  else:
+                      curl_pending(frontdoor_pending, started, FRONTDOOR_DEADLINE_SECONDS)
+
+          still_pending = {**origin_pending, **frontdoor_pending}
+          if still_pending:
               print("Smoke failures:")
-              for key, url in pending.items():
+              for key, url in still_pending.items():
                   print(f" - {key} ({url}): {last_error.get(key)}")
               raise SystemExit(1)
           print("All smoke checks passed.")
