@@ -17,7 +17,7 @@ Azure default hostnames only. No custom DNS zone or Application Gateway. Each st
 
 ## Load balancer and VM
 
-Every stage runs one Standard public Load Balancer and one `Standard_B1s` Ubuntu 24.04 VM (`infra/loadbalancer.tf`, `infra/cloud-init.yaml`).
+Every stage runs one Standard public Load Balancer and one small Ubuntu 24.04 VM (`infra/loadbalancer.tf`, `infra/cloud-init.yaml`). The size and region come from the stage tfvars (see below).
 
 - The balancer forwards TCP 80 to the VM and probes `http://<vm>:80/`.
 - The VM has no public IP. An outbound rule on the balancer gives it internet access.
@@ -25,7 +25,7 @@ Every stage runs one Standard public Load Balancer and one `Standard_B1s` Ubuntu
 - One backend means the balancer checks health and forwards traffic. It does not split traffic across machines.
 - The URL is HTTP only. A regional load balancer does not terminate TLS.
 - Azure requires an admin credential, so Terraform generates an RSA key (`tls_private_key`). It is never output and lives only in the Terraform state. The NSG has no SSH rule, so nothing can log in over the network.
-- Set `vm_size` in the stage tfvars if `Standard_B1s` is unavailable in your region or subscription.
+- The free subscription cannot create any small VM size in `southeastasia` (every size reports `NotAvailableForSubscription`), and each region has a 4 vCPU quota. The VM, load balancer, and network therefore use `vm_location` and `vm_size` from the stage tfvars: `dev` and `uat` use `eastasia` with `Standard_B2ats_v2`, and `prod` uses `koreacentral` with `Standard_B2ts_v2`. The resource groups stay in `southeastasia`. Check availability with `az vm list-skus --location <region> --resource-type virtualMachines --all` before you change either value.
 
 ## Access control
 
@@ -92,7 +92,7 @@ Terraform prints every URL in `infra` outputs after apply. `smoke_urls` omits Fr
 ## Free credit guide
 
 1. Create an [Azure free account](https://azure.microsoft.com/free/) and copy the subscription id. Confirm the current **$200 / 30 days** credit and always-free quotas in the portal before you apply.
-2. Expect **Front Door Standard** (prod only) and, on every stage, the **Standard Load Balancer, its static public IP, and the `Standard_B1s` VM with its OS disk** to be the main draw on that credit. They bill while they exist, even at zero traffic. Storage, Functions Flex Consumption, and API Management Consumption stay near zero at hello-world volume. Check current pricing before you leave the stack running.
+2. Expect **Front Door Standard** (prod only) and, on every stage, the **Standard Load Balancer, its static public IP, and the small VM with its OS disk** to be the main draw on that credit. They bill while they exist, even at zero traffic. Storage, Functions Flex Consumption, and API Management Consumption stay near zero at hello-world volume. Check current pricing before you leave the stack running.
 3. Do not convert the subscription to uncapped pay-as-you-go until you intend to keep the stack.
 4. Destroy the stages the same day if the goal is to keep the credit. Front Door keeps billing until Azure finishes deleting it. Dev and uat skip Front Door but still run the load balancer and VM.
 
@@ -126,7 +126,7 @@ Bootstrap creates:
 - `rg-azure-hello-tfstate` with a versioned state storage account and container `tfstate`
 - Deploy identities `id-azurehello-gha-dev|uat|prod` with federated credentials for `repo:ORG@OWNER_ID/REPO@REPO_ID:environment:dev|uat|prod`
 - Plan identity `id-azurehello-gha-plan` with a federated credential for `repo:ORG@OWNER_ID/REPO@REPO_ID:pull_request`
-- Role assignments: each deploy identity is **Contributor** and **Storage Blob Data Contributor** on its app resource group, and **Storage Blob Data Contributor** on the state account; the plan identity is **Reader** and **Storage Account Key Operator Service Role** on the three app resource groups, and **Storage Blob Data Reader** on the state account
+- Role assignments: each deploy identity is **Contributor** and **Storage Blob Data Contributor** on its app resource group, plus **Role Based Access Control Administrator** on that group limited by a condition to creating and deleting **Storage Blob Data Owner** assignments (the Function App identity needs one on its package account), and **Storage Blob Data Contributor** on the state account; the plan identity is **Reader**, **Storage Account Key Operator Service Role**, **Storage Blob Data Reader**, and a custom read-only role (`azurehello-plan-site-config-reader`, one action: `Microsoft.Web/sites/config/list/action`) on the three app resource groups, and **Storage Blob Data Reader** on the state account
 
 Bootstrap state stays local and is gitignored. CI cannot delete the state account or the identities.
 

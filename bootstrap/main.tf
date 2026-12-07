@@ -28,6 +28,9 @@ locals {
   github_audience       = "api://AzureADTokenExchange"
   github_repository     = jsondecode(data.http.github_repository.response_body)
   github_subject_prefix = "repo:${var.github_org}@${local.github_repository.owner.id}/${var.github_repo}@${local.github_repository.id}"
+
+  # Built-in role id for Storage Blob Data Owner (used in the RBAC Administrator condition).
+  storage_blob_data_owner_role_id = "b7e6dc6d-f1e8-4753-8033-0f276bb0955b"
   common_tags = {
     project    = var.project_name
     managed_by = "terraform"
@@ -121,6 +124,25 @@ resource "azurerm_role_assignment" "deploy_app_blob_data" {
   principal_id         = azurerm_user_assigned_identity.gha_deploy[each.key].principal_id
 }
 
+# Contributor cannot write role assignments, but infra/function.tf gives the
+# Function App identity Storage Blob Data Owner on its package account. Grant
+# the deploy identity the narrowest role that allows it: RBAC Administrator on
+# its own resource group, limited by an ABAC condition to creating and deleting
+# Storage Blob Data Owner assignments only.
+resource "azurerm_role_assignment" "deploy_app_rbac_admin" {
+  for_each = toset(local.environments)
+
+  scope                = azurerm_resource_group.app[each.key].id
+  role_definition_name = "Role Based Access Control Administrator"
+  principal_id         = azurerm_user_assigned_identity.gha_deploy[each.key].principal_id
+  principal_type       = "ServicePrincipal"
+
+  condition_version = "2.0"
+  condition         = <<-EOT
+    ((!(ActionMatches{'Microsoft.Authorization/roleAssignments/write'})) OR (@Request[Microsoft.Authorization/roleAssignments:RoleDefinitionId] ForAnyOfAnyValues:GuidEquals {${local.storage_blob_data_owner_role_id}})) AND ((!(ActionMatches{'Microsoft.Authorization/roleAssignments/delete'})) OR (@Resource[Microsoft.Authorization/roleAssignments:RoleDefinitionId] ForAnyOfAnyValues:GuidEquals {${local.storage_blob_data_owner_role_id}}))
+  EOT
+}
+
 resource "azurerm_role_assignment" "deploy_state_blob_data" {
   for_each = toset(local.environments)
 
@@ -157,6 +179,38 @@ resource "azurerm_role_assignment" "plan_app_storage_key_operator" {
 
   scope                = azurerm_resource_group.app[each.key].id
   role_definition_name = "Storage Account Key Operator Service Role"
+  principal_id         = azurerm_user_assigned_identity.gha_plan.principal_id
+}
+
+# Once a stage exists, terraform plan refreshes the Function App settings and the
+# static website blob. Reader cannot list app settings, so add one read action,
+# and the plan identity needs data-plane blob read because the provider uses Entra ID.
+resource "azurerm_role_definition" "plan_site_config_reader" {
+  name        = "${var.project_name}-plan-site-config-reader"
+  scope       = data.azurerm_subscription.current.id
+  description = "Read-only: list Function App configuration (app settings) for terraform plan."
+
+  permissions {
+    actions     = ["Microsoft.Web/sites/config/list/action"]
+    not_actions = []
+  }
+
+  assignable_scopes = [data.azurerm_subscription.current.id]
+}
+
+resource "azurerm_role_assignment" "plan_app_site_config_reader" {
+  for_each = toset(local.environments)
+
+  scope              = azurerm_resource_group.app[each.key].id
+  role_definition_id = azurerm_role_definition.plan_site_config_reader.role_definition_resource_id
+  principal_id       = azurerm_user_assigned_identity.gha_plan.principal_id
+}
+
+resource "azurerm_role_assignment" "plan_app_blob_reader" {
+  for_each = toset(local.environments)
+
+  scope                = azurerm_resource_group.app[each.key].id
+  role_definition_name = "Storage Blob Data Reader"
   principal_id         = azurerm_user_assigned_identity.gha_plan.principal_id
 }
 
