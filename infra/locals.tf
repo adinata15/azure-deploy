@@ -17,6 +17,13 @@ locals {
   apim_name             = "apim-${local.name_prefix}-${local.suffix}"
   frontdoor_profile     = "afd-${local.name_prefix}-${local.suffix}"
   frontdoor_endpoint    = "afd${local.project_short}${var.environment}${local.suffix}"
+  vnet_name             = "vnet-${local.name_prefix}"
+  nsg_name              = "nsg-${local.name_prefix}-vm"
+  lb_public_ip_name     = "pip-lb-${local.name_prefix}"
+  lb_name               = "lb-${local.name_prefix}"
+  nic_name              = "nic-${local.name_prefix}-vm"
+  vm_name               = "vm-${local.name_prefix}"
+  vm_computer_name      = "vm-${var.environment}"
 
   tags = {
     project     = var.project_name

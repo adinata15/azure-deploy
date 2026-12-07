@@ -20,6 +20,12 @@
         "note": "Front Door caches the blob page at / and the function CDN body at /cdn."
       },
       {
+        "id": "load-balancer",
+        "label": "Load balancer and VM",
+        "focus": ["dns", "lb", "vm"],
+        "note": "Every stage exposes a public Standard Load Balancer that forwards HTTP port 80 to one Ubuntu VM."
+      },
+      {
         "id": "gateway-chain",
         "label": "Gateway and function chain",
         "focus": ["afd", "apim", "func"],
@@ -78,6 +84,23 @@
       "pos": [1040, 300],
       "size": [170, 64],
       "tag": "hello from function"
+    },
+    {
+      "id": "lb",
+      "type": "cloud",
+      "label": "Standard Load Balancer",
+      "sublabel": "regional · all stages",
+      "pos": [490, 500],
+      "size": [190, 64]
+    },
+    {
+      "id": "vm",
+      "type": "backend",
+      "label": "Ubuntu VM",
+      "sublabel": "virtual machine · all stages",
+      "pos": [760, 500],
+      "size": [190, 64],
+      "tag": "hello from virtual machine"
     }
   ],
   "connections": [
@@ -125,6 +148,21 @@
       "from": "apim",
       "to": "func",
       "label": "/function HTTPS"
+    },
+    {
+      "id": "dns-lb",
+      "from": "dns",
+      "to": "lb",
+      "label": "http :80 public IP",
+      "fromSide": "bottom",
+      "toSide": "left"
+    },
+    {
+      "id": "lb-vm",
+      "from": "lb",
+      "to": "vm",
+      "label": "probe + TCP 80",
+      "variant": "emphasis"
     }
   ],
   "cards": [
@@ -133,7 +171,8 @@
       "title": "Edge",
       "items": [
         "Front Door Standard is the CDN and the global load balancer",
-        "Azure platform DNS also publishes direct *.web.core.windows.net, *.azure-api.net, and *.azurewebsites.net hostnames"
+        "Azure platform DNS also publishes direct *.web.core.windows.net, *.azure-api.net, and *.azurewebsites.net hostnames",
+        "Every stage also has a regional Standard Load Balancer in front of one Ubuntu VM"
       ]
     },
     {
@@ -142,7 +181,8 @@
       "items": [
         "Blob static page returns hello from blob storage",
         "API Management returns hello from api gateway",
-        "Function App returns hello from function and hello from cdn"
+        "Function App returns hello from function and hello from cdn",
+        "VM behind the load balancer returns hello from virtual machine over HTTP"
       ]
     },
     {
@@ -150,14 +190,15 @@
       "title": "Credit-safe shape",
       "items": [
         "Consumption Function and API Management stay near zero at demo traffic",
-        "Front Door Standard is the main ongoing cost"
+        "Front Door Standard (prod) plus the load balancer and VM on each stage are the ongoing cost"
       ]
     },
     {
       "dot": "rose",
       "title": "Access control",
       "items": [
-        "No VNet, so no network security group",
+        "NSG only on the VM network interface: TCP 80 from Internet and the load balancer probe, no SSH",
+        "Blob, Functions, API Management, and Front Door stay public with no NSG",
         "Storage network ACL default Allow; containers private, no anonymous blob API",
         "Static website endpoint is the only public blob read path"
       ]

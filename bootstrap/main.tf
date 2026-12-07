@@ -46,7 +46,7 @@ resource "azurerm_storage_account" "state" {
 
   # Network ACL: GitHub-hosted runners and local operators use the public endpoint.
   # Access is Entra ID only (shared keys off) and the container is private.
-  public_network_access_enabled = true
+  public_network_access = "Enabled"
   network_rules {
     default_action = "Allow"
     bypass         = ["AzureServices"]

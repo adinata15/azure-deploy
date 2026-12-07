@@ -31,6 +31,12 @@ variable "project_name" {
   default     = "azurehello"
 }
 
+variable "vm_size" {
+  type        = string
+  description = "Azure VM size for the hello virtual machine behind the load balancer."
+  default     = "Standard_B1s"
+}
+
 variable "publisher_email" {
   type        = string
   description = "API Management publisher email."

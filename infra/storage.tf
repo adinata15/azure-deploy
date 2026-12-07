@@ -12,7 +12,7 @@ resource "azurerm_storage_account" "web" {
 
   # Network ACL: the static website endpoint must stay reachable from the internet
   # (Front Door Standard has no Private Link to storage). Blob API stays anonymous-off.
-  public_network_access_enabled = true
+  public_network_access = "Enabled"
   network_rules {
     default_action = "Allow"
     bypass         = ["AzureServices"]

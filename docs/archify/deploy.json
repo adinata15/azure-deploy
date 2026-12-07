@@ -20,10 +20,10 @@
         "note": "Pull requests authenticate with the pull_request OIDC subject and run terraform plan only."
       },
       {
-        "id": "main-apply",
-        "label": "Main apply and smoke",
+        "id": "master-apply",
+        "label": "Master apply and smoke",
         "focus": ["push", "assume", "apply", "smoke"],
-        "note": "Main uses the azure environment subject, assumes the managed identity, applies, deploys, and curls every hello URL."
+        "note": "Master uses the azure environment subject, assumes the managed identity, applies, deploys, and curls every hello URL."
       }
     ]
   },
@@ -98,7 +98,7 @@
       "lane": "github",
       "col": 4,
       "type": "frontend",
-      "label": "Push to main",
+      "label": "Push to master",
       "sublabel": "environment azure",
       "width": 140
     },
