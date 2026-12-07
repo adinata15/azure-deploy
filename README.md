@@ -126,7 +126,7 @@ Bootstrap creates:
 - `rg-azure-hello-tfstate` with a versioned state storage account and container `tfstate`
 - Deploy identities `id-azurehello-gha-dev|uat|prod` with federated credentials for `repo:ORG@OWNER_ID/REPO@REPO_ID:environment:dev|uat|prod`
 - Plan identity `id-azurehello-gha-plan` with a federated credential for `repo:ORG@OWNER_ID/REPO@REPO_ID:pull_request`
-- Role assignments: each deploy identity is **Contributor** and **Storage Blob Data Contributor** on its app resource group, plus **Role Based Access Control Administrator** on that group limited by a condition to creating and deleting **Storage Blob Data Owner** assignments (the Function App identity needs one on its package account), and **Storage Blob Data Contributor** on the state account; the plan identity is **Reader** and **Storage Account Key Operator Service Role** on the three app resource groups, and **Storage Blob Data Reader** on the state account
+- Role assignments: each deploy identity is **Contributor** and **Storage Blob Data Contributor** on its app resource group, plus **Role Based Access Control Administrator** on that group limited by a condition to creating and deleting **Storage Blob Data Owner** assignments (the Function App identity needs one on its package account), and **Storage Blob Data Contributor** on the state account; the plan identity is **Reader**, **Storage Account Key Operator Service Role**, **Storage Blob Data Reader**, and a custom read-only role (`azurehello-plan-site-config-reader`, one action: `Microsoft.Web/sites/config/list/action`) on the three app resource groups, and **Storage Blob Data Reader** on the state account
 
 Bootstrap state stays local and is gitignored. CI cannot delete the state account or the identities.
 

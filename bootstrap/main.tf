@@ -182,6 +182,38 @@ resource "azurerm_role_assignment" "plan_app_storage_key_operator" {
   principal_id         = azurerm_user_assigned_identity.gha_plan.principal_id
 }
 
+# Once a stage exists, terraform plan refreshes the Function App settings and the
+# static website blob. Reader cannot list app settings, so add one read action,
+# and the plan identity needs data-plane blob read because the provider uses Entra ID.
+resource "azurerm_role_definition" "plan_site_config_reader" {
+  name        = "${var.project_name}-plan-site-config-reader"
+  scope       = data.azurerm_subscription.current.id
+  description = "Read-only: list Function App configuration (app settings) for terraform plan."
+
+  permissions {
+    actions     = ["Microsoft.Web/sites/config/list/action"]
+    not_actions = []
+  }
+
+  assignable_scopes = [data.azurerm_subscription.current.id]
+}
+
+resource "azurerm_role_assignment" "plan_app_site_config_reader" {
+  for_each = toset(local.environments)
+
+  scope              = azurerm_resource_group.app[each.key].id
+  role_definition_id = azurerm_role_definition.plan_site_config_reader.role_definition_resource_id
+  principal_id       = azurerm_user_assigned_identity.gha_plan.principal_id
+}
+
+resource "azurerm_role_assignment" "plan_app_blob_reader" {
+  for_each = toset(local.environments)
+
+  scope                = azurerm_resource_group.app[each.key].id
+  role_definition_name = "Storage Blob Data Reader"
+  principal_id         = azurerm_user_assigned_identity.gha_plan.principal_id
+}
+
 resource "azurerm_role_assignment" "plan_state_blob_reader" {
   scope                = azurerm_storage_account.state.id
   role_definition_name = "Storage Blob Data Reader"
