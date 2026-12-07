@@ -6,12 +6,12 @@ Credit-safe Azure reference stack with Terraform and GitHub Actions OIDC.
 - Azure Functions Flex Consumption — **serverless compute**
 - Azure API Management Consumption — **API gateway**
 - Azure Standard Load Balancer + Ubuntu VM (Azure counterpart of ELB + EC2) — **regional load balancer and virtual machine** — **all stages**
-- Azure Front Door Standard — **CDN** + global load balancer — **prod only**
+- Azure Front Door Standard — **CDN** + global load balancer — **prod only** (Free Trial subscriptions cannot create it)
 - Azure platform DNS — **DNS** (default `*.azurefd.net`, `*.azure-api.net`, `*.azurewebsites.net`, `*.web.core.windows.net` hostnames)
 - Microsoft Entra ID with GitHub OIDC — **identity and access management (IAM)**
 - Azure role assignments (RBAC) — **authorization**
 
-Three stages on one subscription: **dev**, **uat**, and **prod**. Each stage has its own resource group, Terraform state file, deploy identity, and GitHub environment. Front Door runs in prod only so the monthly base fee is paid once.
+Three stages on one subscription: **dev**, **uat**, and **prod**. Each stage has its own resource group, Terraform state file, deploy identity, and GitHub environment. Front Door is on in prod only (`enable_frontdoor = true` in `infra/envs/prod.tfvars`), so the monthly base fee is paid once. Dev and uat leave it off. Azure rejects Front Door on Free Trial and Student subscriptions.
 
 Azure default hostnames only. No custom DNS zone or Application Gateway. Each stage has one VNet that holds the VM; the load balancer frontend is a public IP address.
 
@@ -82,17 +82,17 @@ Pull requests into those branches run **plan only** for the matching stage.
 | `https://<apim>.azure-api.net/function` | `hello from function` | all |
 | `https://<web>.web.core.windows.net/` | page text `hello from blob storage` | all |
 | `http://<lb-public-ip>/` | `hello from virtual machine` | all |
-| `https://<endpoint>.azurefd.net/` | same page, cached, `X-Served-By: azure-front-door` | prod |
-| `https://<endpoint>.azurefd.net/cdn` | `hello from cdn` | prod |
-| `https://<endpoint>.azurefd.net/gateway` | `hello from api gateway` | prod |
-| `https://<endpoint>.azurefd.net/function` | `hello from function` | prod |
+| `https://<endpoint>.azurefd.net/` | same page, cached, `X-Served-By: azure-front-door` | only when `enable_frontdoor = true` |
+| `https://<endpoint>.azurefd.net/cdn` | `hello from cdn` | only when `enable_frontdoor = true` |
+| `https://<endpoint>.azurefd.net/gateway` | `hello from api gateway` | only when `enable_frontdoor = true` |
+| `https://<endpoint>.azurefd.net/function` | `hello from function` | only when `enable_frontdoor = true` |
 
 Terraform prints every URL in `infra` outputs after apply. `smoke_urls` omits Front Door keys when `enable_frontdoor` is false and always includes `lb_hello`. The VM boots on first apply, so the smoke check retries for several minutes.
 
 ## Free credit guide
 
 1. Create an [Azure free account](https://azure.microsoft.com/free/) and copy the subscription id. Confirm the current **$200 / 30 days** credit and always-free quotas in the portal before you apply.
-2. Expect **Front Door Standard** (prod only) and, on every stage, the **Standard Load Balancer, its static public IP, and the small VM with its OS disk** to be the main draw on that credit. They bill while they exist, even at zero traffic. Storage, Functions Flex Consumption, and API Management Consumption stay near zero at hello-world volume. Check current pricing before you leave the stack running.
+2. Expect, on every stage, the **Standard Load Balancer, its static public IP, and the small VM with its OS disk** to be the main draw on that credit. They bill while they exist, even at zero traffic. Storage, Functions Flex Consumption, and API Management Consumption stay near zero at hello-world volume. Check current pricing before you leave the stack running.
 3. Do not convert the subscription to uncapped pay-as-you-go until you intend to keep the stack.
 4. Destroy the stages the same day if the goal is to keep the credit. Front Door keeps billing until Azure finishes deleting it. Dev and uat skip Front Door but still run the load balancer and VM.
 
@@ -219,7 +219,7 @@ curl -sS "$(terraform output -raw function_hello_url)"
 curl -sS "$(terraform output -raw apim_hello_url)"
 curl -sS "$(terraform output -raw web_url)"
 curl -sS "$(terraform output -raw lb_hello_url)"   # hello from virtual machine
-# prod only:
+# only when enable_frontdoor = true:
 curl -sS "$(terraform output -raw frontdoor_web_url)"
 curl -sSI "$(terraform output -raw frontdoor_cdn_url)"   # look for X-Served-By
 ```
