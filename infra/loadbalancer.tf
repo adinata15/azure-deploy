@@ -1,6 +1,6 @@
 resource "azurerm_virtual_network" "vm" {
   name                = local.vnet_name
-  location            = data.azurerm_resource_group.app.location
+  location            = local.vm_location
   resource_group_name = data.azurerm_resource_group.app.name
   address_space       = ["10.0.0.0/16"]
 
@@ -18,7 +18,7 @@ resource "azurerm_subnet" "vm" {
 # and the Azure health probe. No SSH rule, so the admin key has no network path.
 resource "azurerm_network_security_group" "vm" {
   name                = local.nsg_name
-  location            = data.azurerm_resource_group.app.location
+  location            = local.vm_location
   resource_group_name = data.azurerm_resource_group.app.name
 
   security_rule {
@@ -50,7 +50,7 @@ resource "azurerm_network_security_group" "vm" {
 
 resource "azurerm_public_ip" "lb" {
   name                = local.lb_public_ip_name
-  location            = data.azurerm_resource_group.app.location
+  location            = local.vm_location
   resource_group_name = data.azurerm_resource_group.app.name
   sku                 = "Standard"
   allocation_method   = "Static"
@@ -60,7 +60,7 @@ resource "azurerm_public_ip" "lb" {
 
 resource "azurerm_lb" "hello" {
   name                = local.lb_name
-  location            = data.azurerm_resource_group.app.location
+  location            = local.vm_location
   resource_group_name = data.azurerm_resource_group.app.name
   sku                 = "Standard"
 
@@ -113,7 +113,7 @@ resource "azurerm_lb_outbound_rule" "vm" {
 
 resource "azurerm_network_interface" "vm" {
   name                = local.nic_name
-  location            = data.azurerm_resource_group.app.location
+  location            = local.vm_location
   resource_group_name = data.azurerm_resource_group.app.name
 
   ip_configuration {
@@ -146,7 +146,7 @@ resource "tls_private_key" "vm_admin" {
 resource "azurerm_linux_virtual_machine" "hello" {
   name                = local.vm_name
   computer_name       = local.vm_computer_name
-  location            = data.azurerm_resource_group.app.location
+  location            = local.vm_location
   resource_group_name = data.azurerm_resource_group.app.name
   size                = var.vm_size
   admin_username      = "azurehello"

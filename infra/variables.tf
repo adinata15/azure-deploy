@@ -37,6 +37,12 @@ variable "vm_size" {
   default     = "Standard_B1s"
 }
 
+variable "vm_location" {
+  type        = string
+  description = "Azure region for the load balancer, network, and VM. Null uses the resource group region. Set it when the subscription cannot create the VM size there."
+  default     = null
+}
+
 variable "publisher_email" {
   type        = string
   description = "API Management publisher email."

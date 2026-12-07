@@ -24,6 +24,7 @@ locals {
   nic_name              = "nic-${local.name_prefix}-vm"
   vm_name               = "vm-${local.name_prefix}"
   vm_computer_name      = "vm-${var.environment}"
+  vm_location           = coalesce(var.vm_location, data.azurerm_resource_group.app.location)
 
   tags = {
     project     = var.project_name
