@@ -6,12 +6,12 @@ Credit-safe Azure reference stack with Terraform and GitHub Actions OIDC.
 - Azure Functions Flex Consumption — **serverless compute**
 - Azure API Management Consumption — **API gateway**
 - Azure Standard Load Balancer + Ubuntu VM (Azure counterpart of ELB + EC2) — **regional load balancer and virtual machine** — **all stages**
-- Azure Front Door Standard — **CDN** + global load balancer — **optional, off in every stage** (Free Trial subscriptions cannot create it)
+- Azure Front Door Standard — **CDN** + global load balancer — **on in prod only** (needs a pay-as-you-go subscription; Free Trial subscriptions cannot create it)
 - Azure platform DNS — **DNS** (default `*.azurefd.net`, `*.azure-api.net`, `*.azurewebsites.net`, `*.web.core.windows.net` hostnames)
 - Microsoft Entra ID with GitHub OIDC — **identity and access management (IAM)**
 - Azure role assignments (RBAC) — **authorization**
 
-Three stages on one subscription: **dev**, **uat**, and **prod**. Each stage has its own resource group, Terraform state file, deploy identity, and GitHub environment. Front Door is off in every stage because Azure rejects it on Free Trial and Student subscriptions. After you upgrade to Pay-As-You-Go, set `enable_frontdoor = true` in `infra/envs/prod.tfvars` so the monthly base fee is paid once.
+Three stages on one subscription: **dev**, **uat**, and **prod**. Each stage has its own resource group, Terraform state file, deploy identity, and GitHub environment. Front Door is on in prod only (`enable_frontdoor = true` in `infra/envs/prod.tfvars`) so the monthly base fee is paid once. Azure rejects it on Free Trial and Student subscriptions, so the subscription must be Pay-As-You-Go.
 
 Azure default hostnames only. No custom DNS zone or Application Gateway. Each stage has one VNet that holds the VM; the load balancer frontend is a public IP address.
 
@@ -62,7 +62,7 @@ node ~/.claude/skills/archify/bin/archify.mjs deliver workflow docs/archify/depl
 | --- | --- | --- | --- | --- |
 | dev | `rg-azure-hello-dev` | `dev` | `dev` | no |
 | uat | `rg-azure-hello-uat` | `uat` | `staging` | no |
-| prod | `rg-azure-hello-prod` | `prod` | `master` | no (set `enable_frontdoor = true` after upgrading) |
+| prod | `rg-azure-hello-prod` | `prod` | `master` | yes |
 
 Promotion flow:
 
