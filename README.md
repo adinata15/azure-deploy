@@ -240,7 +240,7 @@ terraform destroy
 ```
 bootstrap/          one-time identity, state, OIDC trust (all stages)
 infra/              app stack (storage, function, APIM, load balancer + VM, Front Door on prod)
-infra/envs/         per-stage tfvars (dev, uat, prod)
+infra/envs/         per-stage tfvars (dev, uat, prod); committed because they hold no secrets
 web/index.html      static frontend
 functions/hello/    TypeScript Node.js 22 Function App
 .github/workflows/  plan / apply / smoke / destroy per stage
