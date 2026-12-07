@@ -116,16 +116,16 @@ create_environment() {
   gh secret set AZURE_CLIENT_ID --repo "${REPO}" --env "${name}" --body "${client_id}"
 }
 
-create_environment "dev" "develop" "${DEV_CLIENT_ID}" "false"
-create_environment "uat" "uat" "${UAT_CLIENT_ID}" "false"
-create_environment "prod" "main" "${PROD_CLIENT_ID}" "true"
+create_environment "dev" "dev" "${DEV_CLIENT_ID}" "false"
+create_environment "uat" "staging" "${UAT_CLIENT_ID}" "false"
+create_environment "prod" "master" "${PROD_CLIENT_ID}" "true"
 
 echo
 echo "Done."
 echo "  Repository secrets: AZURE_TENANT_ID, AZURE_SUBSCRIPTION_ID, AZURE_PLAN_CLIENT_ID"
 echo "  Repository variable: TF_STATE_STORAGE_ACCOUNT"
-echo "  Environments: dev (develop), uat (uat), prod (main + reviewer ${VIEWER_LOGIN})"
+echo "  Environments: dev (dev), uat (staging), prod (master + reviewer ${VIEWER_LOGIN})"
 echo
 echo "Create long-lived branches if they are missing:"
-echo "  git branch develop main && git push -u origin develop"
-echo "  git branch uat main && git push -u origin uat"
+echo "  git branch dev master && git push -u origin dev"
+echo "  git branch staging master && git push -u origin staging"

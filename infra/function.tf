@@ -13,7 +13,7 @@ resource "azurerm_storage_account" "function" {
 
   # Network ACL: Flex Consumption has no VNet integration here, so the package
   # account stays on its public endpoint. Containers are private and RBAC-gated.
-  public_network_access_enabled = true
+  public_network_access = "Enabled"
   network_rules {
     default_action = "Allow"
     bypass         = ["AzureServices"]

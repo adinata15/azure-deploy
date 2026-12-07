@@ -73,13 +73,23 @@ output "frontdoor_function_url" {
   value       = var.enable_frontdoor ? "https://${azurerm_cdn_frontdoor_endpoint.hello[0].host_name}/function" : null
 }
 
+output "lb_public_ip" {
+  description = "Public IP address of the load balancer."
+  value       = azurerm_public_ip.lb.ip_address
+}
+
+output "lb_hello_url" {
+  description = "Load balancer hello URL (HTTP; a regional load balancer does not terminate TLS)."
+  value       = "http://${azurerm_public_ip.lb.ip_address}/"
+}
+
 output "function_app_name" {
   description = "Function app name for Azure/functions-action deploy."
   value       = azurerm_function_app_flex_consumption.hello.name
 }
 
 output "smoke_urls" {
-  description = "Hello URLs for curl smoke checks. Front Door keys are present only when enable_frontdoor is true."
+  description = "Hello URLs for curl smoke checks. Front Door keys are present only when enable_frontdoor is true. lb_hello is present on every stage."
   value = merge(
     {
       function_direct = "https://${azurerm_function_app_flex_consumption.hello.default_hostname}/api/function"
@@ -87,6 +97,7 @@ output "smoke_urls" {
       apim_hello      = "${azurerm_api_management.hello.gateway_url}/hello"
       apim_function   = "${azurerm_api_management.hello.gateway_url}/function"
       web_static      = azurerm_storage_account.web.primary_web_endpoint
+      lb_hello        = "http://${azurerm_public_ip.lb.ip_address}/"
     },
     var.enable_frontdoor ? {
       frontdoor_web      = "https://${azurerm_cdn_frontdoor_endpoint.hello[0].host_name}/"
