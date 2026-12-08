@@ -19,7 +19,7 @@ output "function_health_url" {
 }
 
 output "function_cdn_url" {
-  description = "Function CDN body URL (also reachable via Front Door /cdn when enabled)."
+  description = "Function CDN body URL (also reachable via Front Door /cdn)."
   value       = "https://${azurerm_function_app_flex_consumption.hello.default_hostname}/api/cdn"
 }
 
@@ -49,33 +49,33 @@ output "web_url" {
 }
 
 output "frontdoor_endpoint_hostname" {
-  description = "Front Door endpoint hostname when enabled."
-  value       = var.enable_frontdoor ? azurerm_cdn_frontdoor_endpoint.hello[0].host_name : null
+  description = "Front Door endpoint hostname."
+  value       = azurerm_cdn_frontdoor_endpoint.hello.host_name
 }
 
 output "frontdoor_endpoint_id" {
-  description = "Front Door endpoint resource id when enabled. The smoke check prints its deploymentStatus, then curls the Front Door URLs."
-  value       = var.enable_frontdoor ? azurerm_cdn_frontdoor_endpoint.hello[0].id : null
+  description = "Front Door endpoint resource id."
+  value       = azurerm_cdn_frontdoor_endpoint.hello.id
 }
 
 output "frontdoor_web_url" {
-  description = "Front Door cached static page when enabled."
-  value       = var.enable_frontdoor ? "https://${azurerm_cdn_frontdoor_endpoint.hello[0].host_name}/" : null
+  description = "Front Door cached static page."
+  value       = "https://${azurerm_cdn_frontdoor_endpoint.hello.host_name}/"
 }
 
 output "frontdoor_cdn_url" {
-  description = "Front Door cached CDN hello when enabled."
-  value       = var.enable_frontdoor ? "https://${azurerm_cdn_frontdoor_endpoint.hello[0].host_name}/cdn" : null
+  description = "Front Door cached CDN hello."
+  value       = "https://${azurerm_cdn_frontdoor_endpoint.hello.host_name}/cdn"
 }
 
 output "frontdoor_gateway_url" {
-  description = "Front Door path to API Management hello when enabled."
-  value       = var.enable_frontdoor ? "https://${azurerm_cdn_frontdoor_endpoint.hello[0].host_name}/gateway" : null
+  description = "Front Door path to API Management hello."
+  value       = "https://${azurerm_cdn_frontdoor_endpoint.hello.host_name}/gateway"
 }
 
 output "frontdoor_function_url" {
-  description = "Front Door full chain through API Management to the function when enabled."
-  value       = var.enable_frontdoor ? "https://${azurerm_cdn_frontdoor_endpoint.hello[0].host_name}/function" : null
+  description = "Front Door full chain through API Management to the function."
+  value       = "https://${azurerm_cdn_frontdoor_endpoint.hello.host_name}/function"
 }
 
 output "lb_public_ip" {
@@ -94,21 +94,17 @@ output "function_app_name" {
 }
 
 output "smoke_urls" {
-  description = "Hello URLs for curl smoke checks. Front Door keys are present only when enable_frontdoor is true. lb_hello is present on every stage."
-  value = merge(
-    {
-      function_direct = "https://${azurerm_function_app_flex_consumption.hello.default_hostname}/api/function"
-      function_health = "https://${azurerm_function_app_flex_consumption.hello.default_hostname}/api/health"
-      apim_hello      = "${azurerm_api_management.hello.gateway_url}/hello"
-      apim_function   = "${azurerm_api_management.hello.gateway_url}/function"
-      web_static      = azurerm_storage_account.web.primary_web_endpoint
-      lb_hello        = "http://${azurerm_public_ip.lb.ip_address}/"
-    },
-    var.enable_frontdoor ? {
-      frontdoor_web      = "https://${azurerm_cdn_frontdoor_endpoint.hello[0].host_name}/"
-      frontdoor_cdn      = "https://${azurerm_cdn_frontdoor_endpoint.hello[0].host_name}/cdn"
-      frontdoor_gateway  = "https://${azurerm_cdn_frontdoor_endpoint.hello[0].host_name}/gateway"
-      frontdoor_function = "https://${azurerm_cdn_frontdoor_endpoint.hello[0].host_name}/function"
-    } : {}
-  )
+  description = "Hello URLs for manual curl checks. CI smoke curls only the origin keys (function, health, APIM, web, load balancer). Front Door keys are for manual checks after edge propagation."
+  value = {
+    function_direct    = "https://${azurerm_function_app_flex_consumption.hello.default_hostname}/api/function"
+    function_health    = "https://${azurerm_function_app_flex_consumption.hello.default_hostname}/api/health"
+    apim_hello         = "${azurerm_api_management.hello.gateway_url}/hello"
+    apim_function      = "${azurerm_api_management.hello.gateway_url}/function"
+    web_static         = azurerm_storage_account.web.primary_web_endpoint
+    lb_hello           = "http://${azurerm_public_ip.lb.ip_address}/"
+    frontdoor_web      = "https://${azurerm_cdn_frontdoor_endpoint.hello.host_name}/"
+    frontdoor_cdn      = "https://${azurerm_cdn_frontdoor_endpoint.hello.host_name}/cdn"
+    frontdoor_gateway  = "https://${azurerm_cdn_frontdoor_endpoint.hello.host_name}/gateway"
+    frontdoor_function = "https://${azurerm_cdn_frontdoor_endpoint.hello.host_name}/function"
+  }
 }
