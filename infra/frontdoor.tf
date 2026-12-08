@@ -254,6 +254,12 @@ resource "azurerm_cdn_frontdoor_route" "web" {
     compression_enabled           = true
     content_types_to_compress     = ["text/html", "text/plain", "text/css", "application/javascript"]
   }
+
+  depends_on = [
+    azurerm_cdn_frontdoor_rule.served_by,
+    azurerm_cdn_frontdoor_rule.cdn_to_api,
+    azurerm_cdn_frontdoor_rule.gateway_to_hello,
+  ]
 }
 
 resource "azurerm_cdn_frontdoor_route" "cdn" {
@@ -269,6 +275,9 @@ resource "azurerm_cdn_frontdoor_route" "cdn" {
   forwarding_protocol    = "HttpsOnly"
   https_redirect_enabled = true
   patterns_to_match      = ["/cdn"]
+  # An exact pattern is not visible to a URL rewrite rule, which only sees the
+  # path after the match. Origin path is the path the function receives.
+  cdn_frontdoor_origin_path = "/api/cdn"
   supported_protocols    = ["Http", "Https"]
   link_to_default_domain = true
 
@@ -278,7 +287,11 @@ resource "azurerm_cdn_frontdoor_route" "cdn" {
     content_types_to_compress     = ["text/html", "text/plain"]
   }
 
-  depends_on = [azurerm_cdn_frontdoor_rule.cdn_to_api]
+  depends_on = [
+    azurerm_cdn_frontdoor_rule.served_by,
+    azurerm_cdn_frontdoor_rule.cdn_to_api,
+    azurerm_cdn_frontdoor_rule.gateway_to_hello,
+  ]
 }
 
 resource "azurerm_cdn_frontdoor_route" "gateway" {
@@ -294,10 +307,17 @@ resource "azurerm_cdn_frontdoor_route" "gateway" {
   forwarding_protocol    = "HttpsOnly"
   https_redirect_enabled = true
   patterns_to_match      = ["/gateway"]
+  # An exact pattern is not visible to a URL rewrite rule, which only sees the
+  # path after the match. Origin path is the path API Management receives.
+  cdn_frontdoor_origin_path = "/hello"
   supported_protocols    = ["Http", "Https"]
   link_to_default_domain = true
 
-  depends_on = [azurerm_cdn_frontdoor_rule.gateway_to_hello]
+  depends_on = [
+    azurerm_cdn_frontdoor_rule.served_by,
+    azurerm_cdn_frontdoor_rule.cdn_to_api,
+    azurerm_cdn_frontdoor_rule.gateway_to_hello,
+  ]
 }
 
 resource "azurerm_cdn_frontdoor_route" "function" {
@@ -315,4 +335,10 @@ resource "azurerm_cdn_frontdoor_route" "function" {
   patterns_to_match      = ["/function"]
   supported_protocols    = ["Http", "Https"]
   link_to_default_domain = true
+
+  depends_on = [
+    azurerm_cdn_frontdoor_rule.served_by,
+    azurerm_cdn_frontdoor_rule.cdn_to_api,
+    azurerm_cdn_frontdoor_rule.gateway_to_hello,
+  ]
 }

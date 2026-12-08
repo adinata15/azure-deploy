@@ -190,7 +190,7 @@
       "title": "Credit-safe shape",
       "items": [
         "Consumption Function and API Management stay near zero at demo traffic",
-        "Front Door Standard (prod) plus the load balancer and VM on each stage are the ongoing cost"
+        "Front Door Standard plus the load balancer and VM on each stage are the ongoing cost"
       ]
     },
     {
