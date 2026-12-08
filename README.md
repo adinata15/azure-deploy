@@ -6,12 +6,12 @@ Credit-safe Azure reference stack with Terraform and GitHub Actions OIDC.
 - Azure Functions Flex Consumption — **serverless compute**
 - Azure API Management Consumption — **API gateway**
 - Azure Standard Load Balancer + Ubuntu VM (Azure counterpart of ELB + EC2) — **regional load balancer and virtual machine** — **all stages**
-- Azure Front Door Standard — **CDN** + global load balancer — **prod only** (Free Trial subscriptions cannot create it)
+- Azure Front Door Standard — **CDN** + global load balancer — **all stages** (Free Trial subscriptions cannot create it)
 - Azure platform DNS — **DNS** (default `*.azurefd.net`, `*.azure-api.net`, `*.azurewebsites.net`, `*.web.core.windows.net` hostnames)
 - Microsoft Entra ID with GitHub OIDC — **identity and access management (IAM)**
 - Azure role assignments (RBAC) — **authorization**
 
-Three stages on one subscription: **dev**, **uat**, and **prod**. Each stage has its own resource group, Terraform state file, deploy identity, and GitHub environment. Front Door is on in prod only (`enable_frontdoor = true` in `infra/envs/prod.tfvars`), so the monthly base fee is paid once. Dev and uat leave it off. Azure rejects Front Door on Free Trial and Student subscriptions.
+Three stages on one subscription: **dev**, **uat**, and **prod**. Each stage has its own resource group, Terraform state file, deploy identity, and GitHub environment. Front Door is on in every stage (`enable_frontdoor = true` in each `infra/envs/*.tfvars`), so each stage pays its own Standard base fee. Azure rejects Front Door on Free Trial and Student subscriptions.
 
 Azure default hostnames only. No custom DNS zone or Application Gateway. Each stage has one VNet that holds the VM; the load balancer frontend is a public IP address.
 
@@ -60,8 +60,8 @@ node ~/.claude/skills/archify/bin/archify.mjs deliver workflow docs/archify/depl
 
 | Stage | Azure resource group | GitHub environment | Branch | Front Door |
 | --- | --- | --- | --- | --- |
-| dev | `rg-azure-hello-dev` | `dev` | `dev` | no |
-| uat | `rg-azure-hello-uat` | `uat` | `staging` | no |
+| dev | `rg-azure-hello-dev` | `dev` | `dev` | yes |
+| uat | `rg-azure-hello-uat` | `uat` | `staging` | yes |
 | prod | `rg-azure-hello-prod` | `prod` | `master` | yes |
 
 Promotion flow:
@@ -94,9 +94,9 @@ Terraform prints every URL in `infra` outputs after apply. `smoke_urls` omits Fr
 1. Create an [Azure free account](https://azure.microsoft.com/free/) and copy the subscription id. Confirm the current **$200 / 30 days** credit and always-free quotas in the portal before you apply.
 2. Expect, on every stage, the **Standard Load Balancer, its static public IP, and the small VM with its OS disk** to be the main draw on that credit. They bill while they exist, even at zero traffic. Storage, Functions Flex Consumption, and API Management Consumption stay near zero at hello-world volume. Check current pricing before you leave the stack running.
 3. Do not convert the subscription to uncapped pay-as-you-go until you intend to keep the stack.
-4. Destroy the stages the same day if the goal is to keep the credit. Front Door keeps billing until Azure finishes deleting it. Dev and uat skip Front Door but still run the load balancer and VM.
+4. Destroy the stages the same day if the goal is to keep the credit. Front Door keeps billing until Azure finishes deleting it. Every stage also runs the load balancer and VM.
 
-Left out on purpose (they burn credit fast): Application Gateway, Front Door Premium, API Management Developer/Standard, Log Analytics, second region, Front Door in every stage.
+Left out on purpose (they burn credit fast): Application Gateway, Front Door Premium, API Management Developer/Standard, Log Analytics, second region.
 
 ## Prerequisites
 
@@ -239,7 +239,7 @@ terraform destroy
 
 ```
 bootstrap/          one-time identity, state, OIDC trust (all stages)
-infra/              app stack (storage, function, APIM, load balancer + VM, Front Door on prod)
+infra/              app stack (storage, function, APIM, load balancer + VM, Front Door on every stage)
 infra/envs/         per-stage tfvars (dev, uat, prod); committed because they hold no secrets
 web/index.html      static frontend
 functions/hello/    TypeScript Node.js 22 Function App

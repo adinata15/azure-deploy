@@ -232,8 +232,8 @@ jobs:
         run: |
           FUNCTION_APP_NAME="$(terraform output -raw function_app_name)"
           SMOKE_URLS="$(terraform output -json smoke_urls)"
-          # Terraform drops a null root output from state. Dev and uat leave
-          # Front Door off, so frontdoor_endpoint_id is absent there.
+          # Terraform drops a null root output from state. When Front Door is
+          # off, frontdoor_endpoint_id is absent.
           if ! FRONTDOOR_ENDPOINT_ID="$(terraform output -json frontdoor_endpoint_id 2>/tmp/frontdoor-output.err)"; then
             if grep -q 'Output "frontdoor_endpoint_id" not found' /tmp/frontdoor-output.err; then
               FRONTDOOR_ENDPOINT_ID=null

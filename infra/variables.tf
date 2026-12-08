@@ -16,7 +16,7 @@ variable "environment" {
 
 variable "enable_frontdoor" {
   type        = bool
-  description = "Create Azure Front Door. Keep true only for prod to avoid the monthly base fee in lower stages."
+  description = "Create Azure Front Door for this stage. Each enabled stage pays its own Standard base fee."
   default     = false
 }
 
