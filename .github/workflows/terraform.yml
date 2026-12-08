@@ -232,8 +232,8 @@ jobs:
         run: |
           FUNCTION_APP_NAME="$(terraform output -raw function_app_name)"
           SMOKE_URLS="$(terraform output -json smoke_urls)"
-          # Terraform drops a null root output from state. Dev and uat leave
-          # Front Door off, so frontdoor_endpoint_id is absent there.
+          # Terraform drops a null root output from state. When Front Door is
+          # off, frontdoor_endpoint_id is absent.
           if ! FRONTDOOR_ENDPOINT_ID="$(terraform output -json frontdoor_endpoint_id 2>/tmp/frontdoor-output.err)"; then
             if grep -q 'Output "frontdoor_endpoint_id" not found' /tmp/frontdoor-output.err; then
               FRONTDOOR_ENDPOINT_ID=null
@@ -279,7 +279,7 @@ jobs:
           FRONTDOOR_ENDPOINT_ID: ${{ steps.outputs.outputs.frontdoor_endpoint_id }}
         run: |
           set -euo pipefail
-          python3 <<'PY'
+          python3 -u <<'PY'
           import json, os, subprocess, time, urllib.request
 
           urls = json.loads(os.environ["SMOKE_URLS"])
@@ -315,10 +315,11 @@ jobs:
                   return f"error: {detail}"
               return proc.stdout.strip() or "unknown"
 
-          # Origins fail in about ten minutes. Front Door waits until the
-          # endpoint deploymentStatus is Succeeded, then curls, within 45 minutes.
+          # Origins settle within about ten minutes. Front Door's deploymentStatus
+          # stays NotStarted after the edge is already serving, so those URLs are
+          # curled directly. A new profile can take about twenty minutes to propagate.
           ORIGIN_DEADLINE_SECONDS = 600
-          FRONTDOOR_DEADLINE_SECONDS = 45 * 60
+          FRONTDOOR_DEADLINE_SECONDS = 20 * 60
           PAUSE_SECONDS = 10
 
           pending = {key: urls[key] for key in expected if key in urls}
@@ -333,7 +334,7 @@ jobs:
                       try:
                           body = fetch(url)
                           if needle in body:
-                              print(f"OK {key}: {url}")
+                              print(f"OK {key}: {url}", flush=True)
                               del pending_urls[key]
                               continue
                           last_error[key] = f"missing {needle!r} in body {body!r}"
@@ -341,33 +342,19 @@ jobs:
                           last_error[key] = str(exc)
                   if not pending_urls or time.monotonic() - started >= deadline:
                       break
+                  print(
+                      "waiting "
+                      + ", ".join(f"{key}: {last_error.get(key, 'pending')}" for key in sorted(pending_urls)),
+                      flush=True,
+                  )
                   time.sleep(PAUSE_SECONDS)
 
           curl_pending(origin_pending, time.monotonic(), ORIGIN_DEADLINE_SECONDS)
 
           if frontdoor_pending:
-              if not endpoint_id:
-                  for key in frontdoor_pending:
-                      last_error[key] = "Front Door endpoint id is missing, so deploymentStatus was not polled"
-              else:
-                  started = time.monotonic()
-                  announced = None
-                  status = "unknown"
-                  while time.monotonic() - started < FRONTDOOR_DEADLINE_SECONDS:
-                      status = deployment_status()
-                      if status != announced:
-                          print(f"Front Door deploymentStatus: {status}")
-                          announced = status
-                      if status == "Succeeded":
-                          break
-                      if status == "Failed" or status.startswith("error:"):
-                          break
-                      time.sleep(PAUSE_SECONDS)
-                  if status != "Succeeded":
-                      for key in frontdoor_pending:
-                          last_error[key] = f"Front Door deploymentStatus: {status}"
-                  else:
-                      curl_pending(frontdoor_pending, started, FRONTDOOR_DEADLINE_SECONDS)
+              if endpoint_id:
+                  print(f"Front Door deploymentStatus: {deployment_status()}", flush=True)
+              curl_pending(frontdoor_pending, time.monotonic(), FRONTDOOR_DEADLINE_SECONDS)
 
           still_pending = {**origin_pending, **frontdoor_pending}
           if still_pending:
