@@ -275,6 +275,9 @@ resource "azurerm_cdn_frontdoor_route" "cdn" {
   forwarding_protocol    = "HttpsOnly"
   https_redirect_enabled = true
   patterns_to_match      = ["/cdn"]
+  # An exact pattern is not visible to a URL rewrite rule, which only sees the
+  # path after the match. Origin path is the path the function receives.
+  cdn_frontdoor_origin_path = "/api/cdn"
   supported_protocols    = ["Http", "Https"]
   link_to_default_domain = true
 
@@ -304,6 +307,9 @@ resource "azurerm_cdn_frontdoor_route" "gateway" {
   forwarding_protocol    = "HttpsOnly"
   https_redirect_enabled = true
   patterns_to_match      = ["/gateway"]
+  # An exact pattern is not visible to a URL rewrite rule, which only sees the
+  # path after the match. Origin path is the path API Management receives.
+  cdn_frontdoor_origin_path = "/hello"
   supported_protocols    = ["Http", "Https"]
   link_to_default_domain = true
 
