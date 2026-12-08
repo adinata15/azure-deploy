@@ -54,7 +54,7 @@ output "frontdoor_endpoint_hostname" {
 }
 
 output "frontdoor_endpoint_id" {
-  description = "Front Door endpoint resource id when enabled. The smoke check polls its deploymentStatus."
+  description = "Front Door endpoint resource id when enabled. The smoke check prints its deploymentStatus, then curls the Front Door URLs."
   value       = var.enable_frontdoor ? azurerm_cdn_frontdoor_endpoint.hello[0].id : null
 }
 
