@@ -1,6 +1,4 @@
 resource "azurerm_cdn_frontdoor_profile" "hello" {
-  count = var.enable_frontdoor ? 1 : 0
-
   name                = local.frontdoor_profile
   resource_group_name = data.azurerm_resource_group.app.name
   sku_name            = "Standard_AzureFrontDoor"
@@ -9,20 +7,16 @@ resource "azurerm_cdn_frontdoor_profile" "hello" {
 }
 
 resource "azurerm_cdn_frontdoor_endpoint" "hello" {
-  count = var.enable_frontdoor ? 1 : 0
-
   name                     = local.frontdoor_endpoint
-  cdn_frontdoor_profile_id = azurerm_cdn_frontdoor_profile.hello[0].id
+  cdn_frontdoor_profile_id = azurerm_cdn_frontdoor_profile.hello.id
   enabled                  = true
 
   tags = local.tags
 }
 
 resource "azurerm_cdn_frontdoor_origin_group" "web" {
-  count = var.enable_frontdoor ? 1 : 0
-
   name                     = "web-origin-group"
-  cdn_frontdoor_profile_id = azurerm_cdn_frontdoor_profile.hello[0].id
+  cdn_frontdoor_profile_id = azurerm_cdn_frontdoor_profile.hello.id
   session_affinity_enabled = false
 
   restore_traffic_time_to_healed_or_new_endpoint_in_minutes = 10
@@ -42,10 +36,8 @@ resource "azurerm_cdn_frontdoor_origin_group" "web" {
 }
 
 resource "azurerm_cdn_frontdoor_origin" "web" {
-  count = var.enable_frontdoor ? 1 : 0
-
   name                          = "web-origin"
-  cdn_frontdoor_origin_group_id = azurerm_cdn_frontdoor_origin_group.web[0].id
+  cdn_frontdoor_origin_group_id = azurerm_cdn_frontdoor_origin_group.web.id
   enabled                       = true
 
   certificate_name_check_enabled = true
@@ -58,10 +50,8 @@ resource "azurerm_cdn_frontdoor_origin" "web" {
 }
 
 resource "azurerm_cdn_frontdoor_origin_group" "function" {
-  count = var.enable_frontdoor ? 1 : 0
-
   name                     = "function-origin-group"
-  cdn_frontdoor_profile_id = azurerm_cdn_frontdoor_profile.hello[0].id
+  cdn_frontdoor_profile_id = azurerm_cdn_frontdoor_profile.hello.id
   session_affinity_enabled = false
 
   restore_traffic_time_to_healed_or_new_endpoint_in_minutes = 10
@@ -81,10 +71,8 @@ resource "azurerm_cdn_frontdoor_origin_group" "function" {
 }
 
 resource "azurerm_cdn_frontdoor_origin" "function" {
-  count = var.enable_frontdoor ? 1 : 0
-
   name                          = "function-origin"
-  cdn_frontdoor_origin_group_id = azurerm_cdn_frontdoor_origin_group.function[0].id
+  cdn_frontdoor_origin_group_id = azurerm_cdn_frontdoor_origin_group.function.id
   enabled                       = true
 
   certificate_name_check_enabled = true
@@ -97,10 +85,8 @@ resource "azurerm_cdn_frontdoor_origin" "function" {
 }
 
 resource "azurerm_cdn_frontdoor_origin_group" "apim" {
-  count = var.enable_frontdoor ? 1 : 0
-
   name                     = "apim-origin-group"
-  cdn_frontdoor_profile_id = azurerm_cdn_frontdoor_profile.hello[0].id
+  cdn_frontdoor_profile_id = azurerm_cdn_frontdoor_profile.hello.id
   session_affinity_enabled = false
 
   restore_traffic_time_to_healed_or_new_endpoint_in_minutes = 10
@@ -120,10 +106,8 @@ resource "azurerm_cdn_frontdoor_origin_group" "apim" {
 }
 
 resource "azurerm_cdn_frontdoor_origin" "apim" {
-  count = var.enable_frontdoor ? 1 : 0
-
   name                          = "apim-origin"
-  cdn_frontdoor_origin_group_id = azurerm_cdn_frontdoor_origin_group.apim[0].id
+  cdn_frontdoor_origin_group_id = azurerm_cdn_frontdoor_origin_group.apim.id
   enabled                       = true
 
   certificate_name_check_enabled = true
@@ -136,17 +120,13 @@ resource "azurerm_cdn_frontdoor_origin" "apim" {
 }
 
 resource "azurerm_cdn_frontdoor_rule_set" "headers" {
-  count = var.enable_frontdoor ? 1 : 0
-
   name                     = "headers"
-  cdn_frontdoor_profile_id = azurerm_cdn_frontdoor_profile.hello[0].id
+  cdn_frontdoor_profile_id = azurerm_cdn_frontdoor_profile.hello.id
 }
 
 resource "azurerm_cdn_frontdoor_rule" "served_by" {
-  count = var.enable_frontdoor ? 1 : 0
-
   name                      = "servedby"
-  cdn_frontdoor_rule_set_id = azurerm_cdn_frontdoor_rule_set.headers[0].id
+  cdn_frontdoor_rule_set_id = azurerm_cdn_frontdoor_rule_set.headers.id
   order                     = 1
   behaviour_on_match        = "Continue"
 
@@ -169,17 +149,13 @@ resource "azurerm_cdn_frontdoor_rule" "served_by" {
 }
 
 resource "azurerm_cdn_frontdoor_rule_set" "rewrites" {
-  count = var.enable_frontdoor ? 1 : 0
-
   name                     = "rewrites"
-  cdn_frontdoor_profile_id = azurerm_cdn_frontdoor_profile.hello[0].id
+  cdn_frontdoor_profile_id = azurerm_cdn_frontdoor_profile.hello.id
 }
 
 resource "azurerm_cdn_frontdoor_rule" "cdn_to_api" {
-  count = var.enable_frontdoor ? 1 : 0
-
   name                      = "cdntoapi"
-  cdn_frontdoor_rule_set_id = azurerm_cdn_frontdoor_rule_set.rewrites[0].id
+  cdn_frontdoor_rule_set_id = azurerm_cdn_frontdoor_rule_set.rewrites.id
   order                     = 1
   behaviour_on_match        = "Continue"
 
@@ -205,10 +181,8 @@ resource "azurerm_cdn_frontdoor_rule" "cdn_to_api" {
 }
 
 resource "azurerm_cdn_frontdoor_rule" "gateway_to_hello" {
-  count = var.enable_frontdoor ? 1 : 0
-
   name                      = "gatewaytohello"
-  cdn_frontdoor_rule_set_id = azurerm_cdn_frontdoor_rule_set.rewrites[0].id
+  cdn_frontdoor_rule_set_id = azurerm_cdn_frontdoor_rule_set.rewrites.id
   order                     = 2
   behaviour_on_match        = "Continue"
 
@@ -234,13 +208,11 @@ resource "azurerm_cdn_frontdoor_rule" "gateway_to_hello" {
 }
 
 resource "azurerm_cdn_frontdoor_route" "web" {
-  count = var.enable_frontdoor ? 1 : 0
-
   name                          = "web-route"
-  cdn_frontdoor_endpoint_id     = azurerm_cdn_frontdoor_endpoint.hello[0].id
-  cdn_frontdoor_origin_group_id = azurerm_cdn_frontdoor_origin_group.web[0].id
-  cdn_frontdoor_origin_ids      = [azurerm_cdn_frontdoor_origin.web[0].id]
-  cdn_frontdoor_rule_set_ids    = [azurerm_cdn_frontdoor_rule_set.headers[0].id]
+  cdn_frontdoor_endpoint_id     = azurerm_cdn_frontdoor_endpoint.hello.id
+  cdn_frontdoor_origin_group_id = azurerm_cdn_frontdoor_origin_group.web.id
+  cdn_frontdoor_origin_ids      = [azurerm_cdn_frontdoor_origin.web.id]
+  cdn_frontdoor_rule_set_ids    = [azurerm_cdn_frontdoor_rule_set.headers.id]
   enabled                       = true
 
   forwarding_protocol    = "HttpsOnly"
@@ -263,13 +235,11 @@ resource "azurerm_cdn_frontdoor_route" "web" {
 }
 
 resource "azurerm_cdn_frontdoor_route" "cdn" {
-  count = var.enable_frontdoor ? 1 : 0
-
   name                          = "cdn-route"
-  cdn_frontdoor_endpoint_id     = azurerm_cdn_frontdoor_endpoint.hello[0].id
-  cdn_frontdoor_origin_group_id = azurerm_cdn_frontdoor_origin_group.function[0].id
-  cdn_frontdoor_origin_ids      = [azurerm_cdn_frontdoor_origin.function[0].id]
-  cdn_frontdoor_rule_set_ids    = [azurerm_cdn_frontdoor_rule_set.headers[0].id, azurerm_cdn_frontdoor_rule_set.rewrites[0].id]
+  cdn_frontdoor_endpoint_id     = azurerm_cdn_frontdoor_endpoint.hello.id
+  cdn_frontdoor_origin_group_id = azurerm_cdn_frontdoor_origin_group.function.id
+  cdn_frontdoor_origin_ids      = [azurerm_cdn_frontdoor_origin.function.id]
+  cdn_frontdoor_rule_set_ids    = [azurerm_cdn_frontdoor_rule_set.headers.id, azurerm_cdn_frontdoor_rule_set.rewrites.id]
   enabled                       = true
 
   forwarding_protocol    = "HttpsOnly"
@@ -295,13 +265,11 @@ resource "azurerm_cdn_frontdoor_route" "cdn" {
 }
 
 resource "azurerm_cdn_frontdoor_route" "gateway" {
-  count = var.enable_frontdoor ? 1 : 0
-
   name                          = "gateway-route"
-  cdn_frontdoor_endpoint_id     = azurerm_cdn_frontdoor_endpoint.hello[0].id
-  cdn_frontdoor_origin_group_id = azurerm_cdn_frontdoor_origin_group.apim[0].id
-  cdn_frontdoor_origin_ids      = [azurerm_cdn_frontdoor_origin.apim[0].id]
-  cdn_frontdoor_rule_set_ids    = [azurerm_cdn_frontdoor_rule_set.headers[0].id, azurerm_cdn_frontdoor_rule_set.rewrites[0].id]
+  cdn_frontdoor_endpoint_id     = azurerm_cdn_frontdoor_endpoint.hello.id
+  cdn_frontdoor_origin_group_id = azurerm_cdn_frontdoor_origin_group.apim.id
+  cdn_frontdoor_origin_ids      = [azurerm_cdn_frontdoor_origin.apim.id]
+  cdn_frontdoor_rule_set_ids    = [azurerm_cdn_frontdoor_rule_set.headers.id, azurerm_cdn_frontdoor_rule_set.rewrites.id]
   enabled                       = true
 
   forwarding_protocol    = "HttpsOnly"
@@ -321,13 +289,11 @@ resource "azurerm_cdn_frontdoor_route" "gateway" {
 }
 
 resource "azurerm_cdn_frontdoor_route" "function" {
-  count = var.enable_frontdoor ? 1 : 0
-
   name                          = "function-route"
-  cdn_frontdoor_endpoint_id     = azurerm_cdn_frontdoor_endpoint.hello[0].id
-  cdn_frontdoor_origin_group_id = azurerm_cdn_frontdoor_origin_group.apim[0].id
-  cdn_frontdoor_origin_ids      = [azurerm_cdn_frontdoor_origin.apim[0].id]
-  cdn_frontdoor_rule_set_ids    = [azurerm_cdn_frontdoor_rule_set.headers[0].id]
+  cdn_frontdoor_endpoint_id     = azurerm_cdn_frontdoor_endpoint.hello.id
+  cdn_frontdoor_origin_group_id = azurerm_cdn_frontdoor_origin_group.apim.id
+  cdn_frontdoor_origin_ids      = [azurerm_cdn_frontdoor_origin.apim.id]
+  cdn_frontdoor_rule_set_ids    = [azurerm_cdn_frontdoor_rule_set.headers.id]
   enabled                       = true
 
   forwarding_protocol    = "HttpsOnly"
