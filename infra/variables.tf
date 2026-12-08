@@ -14,12 +14,6 @@ variable "environment" {
   }
 }
 
-variable "enable_frontdoor" {
-  type        = bool
-  description = "Create Azure Front Door for this stage. Each enabled stage pays its own Standard base fee."
-  default     = false
-}
-
 variable "resource_group_name" {
   type        = string
   description = "Existing resource group created by bootstrap for this environment."

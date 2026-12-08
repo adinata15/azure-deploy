@@ -232,23 +232,10 @@ jobs:
         run: |
           FUNCTION_APP_NAME="$(terraform output -raw function_app_name)"
           SMOKE_URLS="$(terraform output -json smoke_urls)"
-          # Terraform drops a null root output from state. When Front Door is
-          # off, frontdoor_endpoint_id is absent.
-          if ! FRONTDOOR_ENDPOINT_ID="$(terraform output -json frontdoor_endpoint_id 2>/tmp/frontdoor-output.err)"; then
-            if grep -q 'Output "frontdoor_endpoint_id" not found' /tmp/frontdoor-output.err; then
-              FRONTDOOR_ENDPOINT_ID=null
-            else
-              cat /tmp/frontdoor-output.err >&2
-              exit 1
-            fi
-          fi
           echo "function_app_name=${FUNCTION_APP_NAME}" >> "$GITHUB_OUTPUT"
           {
             echo "smoke_urls<<EOF"
             echo "${SMOKE_URLS}"
-            echo "EOF"
-            echo "frontdoor_endpoint_id<<EOF"
-            echo "${FRONTDOOR_ENDPOINT_ID}"
             echo "EOF"
           } >> "$GITHUB_OUTPUT"
 
@@ -276,14 +263,14 @@ jobs:
       - name: Smoke curl checks
         env:
           SMOKE_URLS: ${{ steps.outputs.outputs.smoke_urls }}
-          FRONTDOOR_ENDPOINT_ID: ${{ steps.outputs.outputs.frontdoor_endpoint_id }}
         run: |
           set -euo pipefail
           python3 -u <<'PY'
-          import json, os, subprocess, time, urllib.request
+          import json, os, time, urllib.request
 
           urls = json.loads(os.environ["SMOKE_URLS"])
-          endpoint_id = json.loads(os.environ.get("FRONTDOOR_ENDPOINT_ID") or "null")
+          # Origin URLs only. Front Door edge propagation can outlast a CI job,
+          # and deploymentStatus stays NotStarted after routes are already written.
           expected = {
               "function_direct": "hello from function",
               "function_health": "ok",
@@ -291,10 +278,6 @@ jobs:
               "apim_function": "hello from function",
               "web_static": "hello from blob storage",
               "lb_hello": "hello from virtual machine",
-              "frontdoor_web": "hello from blob storage",
-              "frontdoor_cdn": "hello from cdn",
-              "frontdoor_gateway": "hello from api gateway",
-              "frontdoor_function": "hello from function",
           }
 
           def fetch(url: str) -> str:
@@ -302,64 +285,38 @@ jobs:
               with urllib.request.urlopen(req, timeout=10) as resp:
                   return resp.read().decode("utf-8", errors="replace")
 
-          def deployment_status() -> str:
-              url = f"https://management.azure.com{endpoint_id}?api-version=2025-04-15"
-              proc = subprocess.run(
-                  ["az", "rest", "--method", "get", "--url", url, "--query", "properties.deploymentStatus", "-o", "tsv"],
-                  check=False,
-                  capture_output=True,
-                  text=True,
-              )
-              if proc.returncode != 0:
-                  detail = (proc.stderr or proc.stdout or "az rest failed").strip()
-                  return f"error: {detail}"
-              return proc.stdout.strip() or "unknown"
-
-          # Origins settle within about ten minutes. Front Door's deploymentStatus
-          # stays NotStarted after the edge is already serving, so those URLs are
-          # curled directly. A new profile can take about twenty minutes to propagate.
+          # Origins settle within about ten minutes (VM boot, function cold start).
           ORIGIN_DEADLINE_SECONDS = 600
-          FRONTDOOR_DEADLINE_SECONDS = 20 * 60
           PAUSE_SECONDS = 10
 
           pending = {key: urls[key] for key in expected if key in urls}
-          origin_pending = {key: url for key, url in pending.items() if not key.startswith("frontdoor_")}
-          frontdoor_pending = {key: url for key, url in pending.items() if key.startswith("frontdoor_")}
           last_error = {}
 
-          def curl_pending(pending_urls: dict, started: float, deadline: float) -> None:
-              while pending_urls:
-                  for key, url in list(pending_urls.items()):
-                      needle = expected[key]
-                      try:
-                          body = fetch(url)
-                          if needle in body:
-                              print(f"OK {key}: {url}", flush=True)
-                              del pending_urls[key]
-                              continue
-                          last_error[key] = f"missing {needle!r} in body {body!r}"
-                      except Exception as exc:  # noqa: BLE001
-                          last_error[key] = str(exc)
-                  if not pending_urls or time.monotonic() - started >= deadline:
-                      break
-                  print(
-                      "waiting "
-                      + ", ".join(f"{key}: {last_error.get(key, 'pending')}" for key in sorted(pending_urls)),
-                      flush=True,
-                  )
-                  time.sleep(PAUSE_SECONDS)
+          started = time.monotonic()
+          while pending:
+              for key, url in list(pending.items()):
+                  needle = expected[key]
+                  try:
+                      body = fetch(url)
+                      if needle in body:
+                          print(f"OK {key}: {url}", flush=True)
+                          del pending[key]
+                          continue
+                      last_error[key] = f"missing {needle!r} in body {body!r}"
+                  except Exception as exc:  # noqa: BLE001
+                      last_error[key] = str(exc)
+              if not pending or time.monotonic() - started >= ORIGIN_DEADLINE_SECONDS:
+                  break
+              print(
+                  "waiting "
+                  + ", ".join(f"{key}: {last_error.get(key, 'pending')}" for key in sorted(pending)),
+                  flush=True,
+              )
+              time.sleep(PAUSE_SECONDS)
 
-          curl_pending(origin_pending, time.monotonic(), ORIGIN_DEADLINE_SECONDS)
-
-          if frontdoor_pending:
-              if endpoint_id:
-                  print(f"Front Door deploymentStatus: {deployment_status()}", flush=True)
-              curl_pending(frontdoor_pending, time.monotonic(), FRONTDOOR_DEADLINE_SECONDS)
-
-          still_pending = {**origin_pending, **frontdoor_pending}
-          if still_pending:
+          if pending:
               print("Smoke failures:")
-              for key, url in still_pending.items():
+              for key, url in pending.items():
                   print(f" - {key} ({url}): {last_error.get(key)}")
               raise SystemExit(1)
           print("All smoke checks passed.")
