@@ -48,6 +48,7 @@ The function endpoints and the API Management gateway are anonymous on purpose s
 
 - [Runtime architecture](docs/azure-hello-architecture.html) — request path and hello replies
 - [Deploy path](docs/azure-hello-deploy.html) — bootstrap, OIDC, plan, apply, smoke
+- [Reviewer endpoint checks](docs/reviewer-endpoints.md) — curl each hop on every stage, with live URLs
 
 Regenerate from specs:
 
