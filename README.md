@@ -11,7 +11,7 @@ Credit-safe Azure reference stack with Terraform and GitHub Actions OIDC.
 - Microsoft Entra ID with GitHub OIDC — **identity and access management (IAM)**
 - Azure role assignments (RBAC) — **authorization**
 
-Three stages on one subscription: **dev**, **uat**, and **prod**. Each stage has its own resource group, Terraform state file, deploy identity, and GitHub environment. Front Door is on in every stage (`enable_frontdoor = true` in each `infra/envs/*.tfvars`), so each stage pays its own Standard base fee. Azure rejects Front Door on Free Trial and Student subscriptions.
+Three stages on one subscription: **dev**, **uat**, and **prod**. Each stage has its own resource group, Terraform state file, deploy identity, and GitHub environment. Front Door is on in every stage, so each stage pays its own Standard base fee. Azure rejects Front Door on Free Trial and Student subscriptions.
 
 Azure default hostnames only. No custom DNS zone or Application Gateway. Each stage has one VNet that holds the VM; the load balancer frontend is a public IP address.
 
@@ -82,12 +82,12 @@ Pull requests into those branches run **plan only** for the matching stage.
 | `https://<apim>.azure-api.net/function` | `hello from function` | all |
 | `https://<web>.web.core.windows.net/` | page text `hello from blob storage` | all |
 | `http://<lb-public-ip>/` | `hello from virtual machine` | all |
-| `https://<endpoint>.azurefd.net/` | same page, cached, `X-Served-By: azure-front-door` | only when `enable_frontdoor = true` |
-| `https://<endpoint>.azurefd.net/cdn` | `hello from cdn` | only when `enable_frontdoor = true` |
-| `https://<endpoint>.azurefd.net/gateway` | `hello from api gateway` | only when `enable_frontdoor = true` |
-| `https://<endpoint>.azurefd.net/function` | `hello from function` | only when `enable_frontdoor = true` |
+| `https://<endpoint>.azurefd.net/` | same page, cached, `X-Served-By: azure-front-door` | all |
+| `https://<endpoint>.azurefd.net/cdn` | `hello from cdn` | all |
+| `https://<endpoint>.azurefd.net/gateway` | `hello from api gateway` | all |
+| `https://<endpoint>.azurefd.net/function` | `hello from function` | all |
 
-Terraform prints every URL in `infra` outputs after apply. `smoke_urls` omits Front Door keys when `enable_frontdoor` is false and always includes `lb_hello`. The VM boots on first apply, so the smoke check retries for several minutes.
+Terraform prints every URL in `infra` outputs after apply. The apply job curls only the origin URLs (function, health, API Management, static website, load balancer) and retries for several minutes for VM boot and function cold start. It does not wait on Front Door; edge routes can take longer than a CI job to propagate. Curl the Front Door URLs manually after apply when you need to check the CDN.
 
 ## Free credit guide
 
@@ -174,9 +174,9 @@ Each Azure job runs `azure/login@v3` with `id-token: write`, then Terraform uses
 
 Push to a stage branch (or run **Actions → Terraform → Run workflow**):
 
-1. `terraform apply` with `infra/envs/<stage>.tfvars` (Front Door only when `enable_frontdoor = true`)
+1. `terraform apply` with `infra/envs/<stage>.tfvars` (includes Front Door on every stage)
 2. Deploy the function package with `Azure/functions-action`
-3. Curl every URL in `smoke_urls` with retries for cold start
+3. Curl the origin URLs in `smoke_urls` (function, health, API Management, static website, load balancer) with retries for cold start. Front Door keys in that output are for manual checks only.
 
 Pull requests into `dev`, `staging`, or `master` that touch `infra/**`, `web/**`, `functions/**`, or the workflow run **plan only** for that stage (`-lock=false`).
 
@@ -219,7 +219,6 @@ curl -sS "$(terraform output -raw function_hello_url)"
 curl -sS "$(terraform output -raw apim_hello_url)"
 curl -sS "$(terraform output -raw web_url)"
 curl -sS "$(terraform output -raw lb_hello_url)"   # hello from virtual machine
-# only when enable_frontdoor = true:
 curl -sS "$(terraform output -raw frontdoor_web_url)"
 curl -sSI "$(terraform output -raw frontdoor_cdn_url)"   # look for X-Served-By
 ```
